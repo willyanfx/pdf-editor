@@ -139,15 +139,31 @@ export function groupIntoLines(items: RawItem[]): ScreenTextItem[] {
   return blocks;
 }
 
+/** Strong right-to-left letters (Hebrew, Arabic, … and presentation forms). */
+const RTL_LETTER = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/gu;
+const LETTER = /\p{L}/gu;
+
+/** A line reads right to left when most of its letters do. */
+export function isRtlLine(text: string): boolean {
+  const rtl = text.match(RTL_LETTER)?.length ?? 0;
+  return rtl > 0 && rtl * 2 > (text.match(LETTER)?.length ?? 0);
+}
+
 /** Build one ScreenTextItem (with runs + union bbox) from a row of adjacent runs. */
-function blockFromRuns(items: RawItem[], id: number): ScreenTextItem {
+function blockFromRuns(lineItems: RawItem[], id: number): ScreenTextItem {
+  // pdf.js gives each run in logical order, but a right-to-left line's runs
+  // run right to left: join them in that order.
+  const rtl = isRtlLine(lineItems.map((it) => it.str).join(""));
+  const items = rtl ? [...lineItems].reverse() : lineItems;
+  const gapBetween = (prev: RawItem, it: RawItem) =>
+    rtl ? prev.x - (it.x + it.width) : it.x - (prev.x + prev.width);
   const runs: TextRun[] = items.map((it, idx) => {
     // Insert a single space between runs that have a visible gap and aren't
     // already space-separated, so words don't run together when edited.
     let text = it.str;
     if (idx > 0) {
       const prev = items[idx - 1];
-      const gap = it.x - (prev.x + prev.width);
+      const gap = gapBetween(prev, it);
       const needsSpace =
         gap > it.fontSize * 0.15 && !prev.str.endsWith(" ") && !it.str.startsWith(" ");
       if (needsSpace) text = ` ${text}`;
