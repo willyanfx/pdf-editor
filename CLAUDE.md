@@ -67,6 +67,17 @@ All three are command-palette tools (Export group) that bake the edits first, th
 - The page stage scrolls in **rows** (`lib/pageLayout.ts`): one page, or two side by side. Pages deleted in the organizer are in no row. Use `buildPageRows`/`stepPage`/`rowIndexOfPage` rather than assuming page index == virtual item index.
 - Layer visibility works by wrapping `PDFPageProxy.prototype.render` (`lib/layers.ts`), because react-pdf can't pass `optionalContentConfigPromise`; `layerVersion` re-keys `<Page>`/`<Thumbnail>` to repaint.
 
+### Word (.docx) import
+
+`lib/docxToPdf.ts` lays a .docx out with `docx-preview` in a hidden sandboxed iframe, then rasterizes each page (html2canvas-pro) and overlays an invisible, extractable text layer (`docxLayout.ts`). Fidelity hinges on two things: Office fonts are aliased to metric-compatible clones (Calibri→Carlito, Cambria→Caladea, Arial→Arimo, Times New Roman→Tinos…) so lines wrap where Word wraps them, and Word's saved page breaks (`ignoreLastRenderedPageBreak: false`) are reused. `docxModel.ts` patches docx-preview's parsed model before rendering (section page breaks, header-row repeat, keep-with-next, per-page PAGE/NUMPAGES fields, Symbol/Wingdings bullets) — each works around a specific docx-preview gap documented there, along with dropping saved breaks that would duplicate a hard break, and rewriting "at least" line spacing (docx-preview's `calc(100% + Npt)` roughly doubles those lines). Capture onto a canvas created _inside_ the iframe: canvas text resolves font names in its own document.
+
+- **Before parsing:** if docx-preview can't parse the file, `docxRepair.ts` rewrites the XML (Mac Word `mc:AlternateContent` pictures) and parsing is retried.
+- **During layout:** VML shapes are rebuilt as HTML boxes (`htmlizeVmlShapes`). Hyphenation is off unless the document's settings turn it on. Rows taller than the space left on a page are split across pages (`splitRow`).
+- **Capture:** pages are encoded as JPEG at 2× scale, or 1.5× for documents of more than 40 pages, to keep the PDF small.
+- **Text layer:** characters outside WinAnsi go through glyphless Type3 fonts that have a ToUnicode map (`GlyphlessFonts`), so CJK and Cyrillic text stays extractable. Right-to-left lines are written in visual order, because that is what pdf.js expects.
+- **Diagnostics:** a `console.warn` reports whether body text was lost or clipped.
+- **Failures:** password-protected and old `.doc` files (OLE header) fail with a specific `ConversionError` message. Any other failure falls back to the plain-text path in `convertToPdf.ts`.
+
 ### Gotchas
 
 - The page virtualizer works in **on-screen pixels**: row sizes are multiplied by `zoom`, and page shells sit at `item.start / zoom` inside the zoom-scaled spacer. Mixing unscaled offsets with the scroll container's `scrollTop` makes the page readout and jump-to-page wrong at any zoom other than 100%.

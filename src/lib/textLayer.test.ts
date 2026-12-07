@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { groupIntoLines, type RawItem } from "./textLayer";
+import { groupIntoLines, isRtlLine, type RawItem } from "./textLayer";
 
 function raw(str: string, x: number, baseline: number, width: number, fontSize = 10): RawItem {
   return {
@@ -53,4 +53,24 @@ test("preserves per-run formatting and exposes subItems", () => {
   expect(blocks[0].runs?.[1].bold).toBe(true);
   expect(blocks[0].subItems).toHaveLength(2);
   expect(blocks[0].subItems?.[1].str).toBe("BOLD");
+});
+
+test("joins a right-to-left line's runs right to left", () => {
+  // Logical "مرحبا (Hello) بالعالم": the first run is rightmost.
+  const blocks = groupIntoLines([
+    raw("بالعالم", 10, 100, 40),
+    raw("(Hello)", 54, 100, 36),
+    raw("مرحبا", 94, 100, 30),
+  ]);
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0].str).toBe("مرحبا (Hello) بالعالم");
+  expect(blocks[0].x).toBe(10);
+  expect(blocks[0].width).toBe(114);
+});
+
+test("isRtlLine goes by the majority of letters", () => {
+  expect(isRtlLine("Hello world")).toBe(false);
+  expect(isRtlLine("שלום עולם")).toBe(true);
+  expect(isRtlLine("Visit القاهرة this summer")).toBe(false);
+  expect(isRtlLine("123")).toBe(false);
 });

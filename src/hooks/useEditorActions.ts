@@ -2,6 +2,7 @@ import { useEditorStore } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
 import { addImageFromFile, openFiles, openConvertedFile, openPdfFromUrl } from "../lib/openFiles";
 import { CONVERTIBLE_ACCEPT } from "../lib/convertToPdf";
+import { conversionErrorMessage } from "../lib/conversionError";
 import type { InsertSource } from "../lib/pageInsert";
 import type { CompressOptions } from "../lib/compressPresets";
 import { downloadText } from "../lib/download";
@@ -138,8 +139,8 @@ export function useEditorActions() {
       if (!files[0]) return;
       try {
         await openConvertedFile(files[0]);
-      } catch {
-        useToastStore.getState().addToast("Could not convert that file.", "error");
+      } catch (err) {
+        useToastStore.getState().addToast(conversionErrorMessage(err), "error");
       }
     });
   }

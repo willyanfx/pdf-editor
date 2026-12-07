@@ -1280,20 +1280,20 @@ export const GOOGLE_FONTS: GoogleFontEntry[] = [
     family: "Tinos",
     category: "serif",
     variants: {
-      r: { ttfUrl: `${G}/apache/tinos/Tinos-Regular.ttf` },
-      b: { ttfUrl: `${G}/apache/tinos/Tinos-Bold.ttf` },
-      i: { ttfUrl: `${G}/apache/tinos/Tinos-Italic.ttf` },
-      bi: { ttfUrl: `${G}/apache/tinos/Tinos-BoldItalic.ttf` },
+      r: { ttfUrl: `${G}/ofl/tinos/Tinos-Regular.ttf` },
+      b: { ttfUrl: `${G}/ofl/tinos/Tinos-Bold.ttf` },
+      i: { ttfUrl: `${G}/ofl/tinos/Tinos-Italic.ttf` },
+      bi: { ttfUrl: `${G}/ofl/tinos/Tinos-BoldItalic.ttf` },
     },
   },
   {
     family: "Cousine",
     category: "monospace",
     variants: {
-      r: { ttfUrl: `${G}/apache/cousine/Cousine-Regular.ttf` },
-      b: { ttfUrl: `${G}/apache/cousine/Cousine-Bold.ttf` },
-      i: { ttfUrl: `${G}/apache/cousine/Cousine-Italic.ttf` },
-      bi: { ttfUrl: `${G}/apache/cousine/Cousine-BoldItalic.ttf` },
+      r: { ttfUrl: `${G}/ofl/cousine/Cousine-Regular.ttf` },
+      b: { ttfUrl: `${G}/ofl/cousine/Cousine-Bold.ttf` },
+      i: { ttfUrl: `${G}/ofl/cousine/Cousine-Italic.ttf` },
+      bi: { ttfUrl: `${G}/ofl/cousine/Cousine-BoldItalic.ttf` },
     },
   },
   {
@@ -1324,8 +1324,8 @@ export const GOOGLE_FONTS: GoogleFontEntry[] = [
     family: "Architects Daughter",
     category: "handwriting",
     variants: {
-      r: { ttfUrl: `${G}/apache/architectsdaughter/ArchitectsDaughter-Regular.ttf` },
-      b: { ttfUrl: `${G}/apache/architectsdaughter/ArchitectsDaughter-Regular.ttf` },
+      r: { ttfUrl: `${G}/ofl/architectsdaughter/ArchitectsDaughter-Regular.ttf` },
+      b: { ttfUrl: `${G}/ofl/architectsdaughter/ArchitectsDaughter-Regular.ttf` },
     },
   },
   {

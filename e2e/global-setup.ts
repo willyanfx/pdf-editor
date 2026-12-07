@@ -19,6 +19,8 @@ export const FEATURES_PDF = join(FIXTURE_DIR, "features.pdf");
 export const FORM_PDF = join(FIXTURE_DIR, "form.pdf");
 export const VIEWER_PDF = join(FIXTURE_DIR, "viewer.pdf");
 export const DIRTY_PDF = join(FIXTURE_DIR, "dirty.pdf");
+export const WORD_DOCX = join(FIXTURE_DIR, "report.docx");
+export const BROKEN_DOCX = join(FIXTURE_DIR, "broken.docx");
 
 /** A 1x1 opaque red PNG, so the fixture has a real embedded image. */
 const RED_PIXEL_PNG =
@@ -56,6 +58,80 @@ export default async function globalSetup() {
   await writeFile(FORM_PDF, await buildFormPdf());
   await writeFile(VIEWER_PDF, await buildViewerPdf());
   await writeFile(DIRTY_PDF, await buildDirtyPdf());
+  await writeFile(WORD_DOCX, await buildWordDocx());
+  // Not a zip at all: both the layout and the plain-text paths must fail cleanly.
+  await writeFile(BROKEN_DOCX, "this is not a Word document");
+}
+
+/**
+ * A Word document that exercises the layout converter: a header, a
+ * "Page N of M" footer, Cyrillic text, a table with a repeating header row
+ * that runs over several pages, and a hard page break before an appendix.
+ * Built with `docx`, so it carries no saved page breaks — pagination is ours.
+ */
+async function buildWordDocx(): Promise<Uint8Array> {
+  const {
+    Document,
+    Footer,
+    Header,
+    Packer,
+    PageBreak,
+    PageNumber,
+    Paragraph,
+    Table,
+    TableCell,
+    TableRow,
+    TextRun,
+    WidthType,
+  } = await import("docx");
+  const cell = (text: string, bold = false) =>
+    new TableCell({ children: [new Paragraph({ children: [new TextRun({ text, bold })] })] });
+  const rows = [
+    new TableRow({
+      tableHeader: true,
+      children: ["Region", "Revenue", "Margin"].map((t) => cell(t, true)),
+    }),
+    ...Array.from(
+      { length: 80 },
+      (_, i) =>
+        new TableRow({
+          children: [`Region ${i + 1}`, `$${1000 + i * 37}`, `${40 - (i % 9)}%`].map((t) =>
+            cell(t),
+          ),
+        }),
+    ),
+  ];
+  const doc = new Document({
+    styles: { default: { document: { run: { font: "Calibri", size: 22 } } } },
+    sections: [
+      {
+        headers: { default: new Header({ children: [new Paragraph("Quarterly report")] }) },
+        footers: {
+          default: new Footer({
+            children: [
+              new Paragraph({
+                children: [
+                  new TextRun({
+                    children: ["Page ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES],
+                  }),
+                ],
+              }),
+            ],
+          }),
+        },
+        children: [
+          new Paragraph({
+            children: [new TextRun({ text: "Regional results", bold: true, size: 32 })],
+          }),
+          new Paragraph("Привет, мир — итоги квартала."),
+          new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE } }),
+          new Paragraph({ children: [new PageBreak()] }),
+          new Paragraph("Appendix: methodology"),
+        ],
+      },
+    ],
+  });
+  return new Uint8Array(await Packer.toBuffer(doc));
 }
 
 /** One page carrying an image, author metadata, an attachment and a comment. */

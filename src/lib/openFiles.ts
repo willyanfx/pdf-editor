@@ -1,5 +1,6 @@
 import { useEditorStore } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
+import { conversionErrorMessage } from "./conversionError";
 import { fileToDataUrl } from "./file";
 import { resolveImagePlacement } from "./signatureZones";
 
@@ -140,8 +141,8 @@ export function openFiles(files: FileList | File[] | null | undefined): void {
       /\.(docx|xlsx|xls|csv|png|jpe?g|heic|heif|html?)$/i.test(f.name) || f.type === "text/html",
   );
   if (convertible) {
-    void openConvertedFile(convertible).catch(() => {
-      useToastStore.getState().addToast("Could not convert that file.", "error");
+    void openConvertedFile(convertible).catch((err: unknown) => {
+      useToastStore.getState().addToast(conversionErrorMessage(err), "error");
     });
   }
 }

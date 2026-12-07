@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
+import { ConversionError } from "./conversionError";
 
 /** Page geometry for generated (text/sheet) PDFs: US Letter with 1" margins. */
 const PAGE_W = 612;
@@ -108,8 +109,43 @@ async function heicToPdf(file: File): Promise<Uint8Array> {
   return doc.save();
 }
 
-/** Word .docx → text-laid-out PDF (mammoth extracts raw text). */
+/**
+ * Word .docx → PDF laid out like Word (see docxToPdf.ts). If the layout path
+ * fails (malformed file, no canvas…), fall back to the plain-text conversion
+ * so the user still gets their words.
+ */
+/** First bytes of an OLE compound file: a password-protected .docx (Word
+ * wraps it in one) or an old binary .doc renamed to .docx. */
+const OLE_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
 async function docxToPdf(file: File): Promise<Uint8Array> {
+  const head = new Uint8Array(await file.slice(0, OLE_MAGIC.length).arrayBuffer());
+  if (OLE_MAGIC.every((b, i) => head[i] === b)) {
+    throw new ConversionError(
+      "This Word file is password-protected or in the old .doc format. Save it from Word as a .docx without a password, then open it here.",
+    );
+  }
+  try {
+    const { docxToPdf: layoutDocx } = await import("./docxToPdf");
+    return await layoutDocx(file);
+  } catch (err) {
+    console.warn("Word layout conversion failed; falling back to plain text.", err);
+    let bytes: Uint8Array;
+    try {
+      bytes = await docxToPlainTextPdf(file);
+    } catch {
+      throw new ConversionError("Couldn't read this Word document. The file may be damaged.");
+    }
+    const { useToastStore } = await import("../store/useToastStore");
+    useToastStore
+      .getState()
+      .addToast("Couldn't reproduce this document's layout — showing its text only.", "info");
+    return bytes;
+  }
+}
+
+/** Word .docx → text-laid-out PDF (mammoth extracts raw text). */
+async function docxToPlainTextPdf(file: File): Promise<Uint8Array> {
   const mammoth = await import("mammoth");
   const arrayBuffer = await file.arrayBuffer();
   const { value } = await mammoth.extractRawText({ arrayBuffer });
