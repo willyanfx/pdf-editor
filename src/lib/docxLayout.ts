@@ -25,7 +25,9 @@ import {
 // Font substitution
 // ---------------------------------------------------------------------------
 
-const G = "https://raw.githubusercontent.com/google/fonts/main";
+/** Where the metric-compatible substitute fonts are downloaded from. */
+export const SUBSTITUTE_FONT_ORIGIN = "https://raw.githubusercontent.com/google/fonts/main";
+const G = SUBSTITUTE_FONT_ORIGIN;
 
 /** One face of a substitute font: the TTF to load and its weight/style. */
 type Face = { url: string; weight: "normal" | "bold"; style: "normal" | "italic" };

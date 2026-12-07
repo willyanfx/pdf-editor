@@ -27,6 +27,7 @@ import {
   fontAliasCss,
   groupWordsIntoRuns,
   orderRtlLines,
+  SUBSTITUTE_FONT_ORIGIN,
   withFallbackFamily,
   type CapturedPage,
   type TextRunBox,
@@ -58,6 +59,18 @@ const JPEG_QUALITY = 0.8;
 const MAX_PAGES = 2000;
 /** How long to wait for substitute web fonts before laying out anyway. */
 const FONT_TIMEOUT_MS = 8000;
+/**
+ * The layout frame renders markup and styles built from an untrusted file, so
+ * it may load nothing from outside except our substitute fonts. Images and the
+ * document's embedded fonts arrive as data: URLs (useBase64URL); a url() the
+ * document smuggles into its styles or an external picture link is blocked
+ * rather than fetched (no tracking pixels).
+ */
+const FRAME_CSP =
+  "default-src 'none'; img-src data: blob:; " +
+  `font-src data: blob: ${new URL(SUBSTITUTE_FONT_ORIGIN).origin}; ` +
+  "style-src 'unsafe-inline'";
+
 /** Room for the widest page (A3 landscape is ~1587px). */
 const FRAME_WIDTH_PX = 2400;
 
@@ -204,7 +217,10 @@ async function mountFrame(iframe: HTMLIFrameElement): Promise<Document> {
   await new Promise<void>((resolve, reject) => {
     iframe.onload = () => resolve();
     iframe.onerror = () => reject(new Error("Could not prepare the Word layout frame."));
-    iframe.srcdoc = "<!doctype html><html><head><meta charset='utf-8'></head><body></body></html>";
+    iframe.srcdoc =
+      "<!doctype html><html><head><meta charset='utf-8'>" +
+      `<meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">` +
+      "</head><body></body></html>";
   });
   const doc = iframe.contentDocument;
   if (!doc?.body) throw new Error("Could not prepare the Word layout frame.");
