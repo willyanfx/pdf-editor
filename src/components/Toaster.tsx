@@ -26,6 +26,18 @@ export function Toaster() {
           >
             <Icon size={16} className="toast-icon" aria-hidden="true" />
             <span className="toast-message">{toast.message}</span>
+            {toast.action && (
+              <button
+                type="button"
+                className="toast-action"
+                onClick={() => {
+                  dismissToast(toast.id);
+                  toast.action?.run();
+                }}
+              >
+                {toast.action.label}
+              </button>
+            )}
             <button
               type="button"
               className="toast-dismiss"

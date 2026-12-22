@@ -42,6 +42,7 @@ import {
   relativeTime,
   sortComments,
 } from "../lib/commentList";
+import { goToComment } from "../lib/commentActions";
 import { useEditorActions } from "../hooks/useEditorActions";
 import type { AnnotationMode } from "../lib/annotationExport";
 
@@ -91,9 +92,6 @@ export function CommentsPanel() {
   const edits = useEditorStore((s) => s.edits);
   const selectedEditId = useEditorStore((s) => s.selectedEditId);
   const selectedPageIndex = useEditorStore((s) => s.selectedPageIndex);
-  const selectEdit = useEditorStore((s) => s.selectEdit);
-  const setSelectedPageIndex = useEditorStore((s) => s.setSelectedPageIndex);
-  const scrollToPage = useEditorStore((s) => s.scrollToPage);
   const pageOrder = useEditorStore((s) => s.pageOrder);
 
   const filters = useCommentsUiStore((s) => s.filters);
@@ -132,9 +130,7 @@ export function CommentsPanel() {
   }, [expandedId]);
 
   function open(edit: AnnotationEdit) {
-    selectEdit(edit.id);
-    setSelectedPageIndex(edit.pageIndex);
-    scrollToPage?.(edit.pageIndex);
+    goToComment(edit);
     setExpandedId(expandedId === edit.id ? null : edit.id);
   }
 

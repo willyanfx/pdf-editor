@@ -18,6 +18,7 @@ import {
   type PDFPage,
 } from "pdf-lib";
 import type { StandardFontFamily } from "../store/useEditorStore";
+import { toUserSpace, viewFrame } from "./pageBox";
 import {
   fitWatermarkImage,
   hasPageStamps,
@@ -47,50 +48,14 @@ export type ReaderFrame = {
   toUser: (x: number, yDown: number) => { x: number; y: number };
 };
 
-/**
- * Describe the visible box (CropBox ∩ MediaBox) of a page in reader space.
- * /Rotate turns the page clockwise for display, so a reader vector maps to
- * user space by rotating it counter-clockwise by the same angle, starting
- * from the user-space corner that ends up bottom-left on screen.
- */
+/** Describe the visible box (CropBox ∩ MediaBox) of a page in reader space. */
 export function readerFrame(page: PDFPage): ReaderFrame {
-  const crop = page.getCropBox();
-  const media = page.getMediaBox();
-  let x0 = Math.max(crop.x, media.x);
-  let y0 = Math.max(crop.y, media.y);
-  let x1 = Math.min(crop.x + crop.width, media.x + media.width);
-  let y1 = Math.min(crop.y + crop.height, media.y + media.height);
-  if (x1 <= x0 || y1 <= y0) {
-    x0 = media.x;
-    y0 = media.y;
-    x1 = media.x + media.width;
-    y1 = media.y + media.height;
-  }
-  const w = x1 - x0;
-  const h = y1 - y0;
-  const rotation = normalizeQuarterTurn(page.getRotation().angle);
-  const quarter = rotation % 180 !== 0;
-  const width = quarter ? h : w;
-  const height = quarter ? w : h;
-  const origin =
-    rotation === 0
-      ? { x: x0, y: y0 }
-      : rotation === 90
-        ? { x: x1, y: y0 }
-        : rotation === 180
-          ? { x: x1, y: y1 }
-          : { x: x0, y: y1 };
-  const rad = (rotation * Math.PI) / 180;
-  const cos = Math.round(Math.cos(rad));
-  const sin = Math.round(Math.sin(rad));
+  const frame = viewFrame(page);
   return {
-    width,
-    height,
-    rotation,
-    toUser: (x, yDown) => {
-      const b = height - yDown; // reader y-up
-      return { x: origin.x + x * cos - b * sin, y: origin.y + x * sin + b * cos };
-    },
+    width: frame.width,
+    height: frame.height,
+    rotation: normalizeQuarterTurn(page.getRotation().angle),
+    toUser: (x, yDown) => toUserSpace(frame, { x, y: frame.height - yDown }),
   };
 }
 

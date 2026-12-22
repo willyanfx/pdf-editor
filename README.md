@@ -31,7 +31,7 @@ Every file you open stays on your machine. pdf-editor runs entirely in the brows
 - **Add images** — drag-and-drop or file-picker; placed as a draggable/resizable overlay
 - **Freehand ink drawing** — pointer/stylus strokes stored as polylines
 - **Markup annotations** — highlight (yellow), underline (red), and strikeout bands
-- **Sticky-note comments** — click to pin; hover/click to expand and type
+- **Notes** — press `C` and click to write a note right on the page; add one to any highlight, shape or stamp; `N` / `Shift+N` step through them
 - **Shapes & stamps** — line, arrow, rectangle, oval, polygon and revision-cloud tools (Shift snaps lines to 45°), plus the 14 standard PDF stamps (Approved, Draft, Confidential, …)
 - **Comments panel** — sidebar tab listing every comment and markup with search, filters (type, status, author, this page) and sorting; open one to edit its note, reply, and set a review status (Accepted / Rejected / Cancelled / Completed)
 - **XFDF import / export** — move comments, replies and review status to and from Acrobat and other tools as `.xfdf`
@@ -62,8 +62,12 @@ Every file you open stays on your machine. pdf-editor runs entirely in the brows
 - **Command palette** (`Cmd+K`) — searchable list of every action, grouped by File / Mode / Add / Annotate / Pages / View / Export
 - **Find in page** (`Cmd+F`) — searches across all text overlays, with match-case (`Alt+C`) and whole-word (`Alt+W`) options; `Enter`/`Shift+Enter` to step through matches
 - **Page organizer** — thumbnail sidebar with drag-and-drop reorder, Alt+Arrow keyboard reorder, per-page delete
-- **Per-page actions** — rotate CCW/CW, draw-to-crop with confirm checkmark, reset transforms, delete page
-- **Full keyboard shortcuts** — `V E T H U S C D` for tool modes; arrow keys to nudge (1 px; 10 px with Shift); `Delete` to remove; `W P` for fit modes
+- **Per-page actions** — rotate CCW/CW, draw-to-crop, resize, reset transforms, delete page (with Undo)
+- **Page size** — drag a page's edges like an artboard (Shift keeps the shape, Alt works from the centre), type a size or pick a standard one; or scale the contents to a new size on one, several or all pages
+- **Dropped images** — place them on the page, or add each one as a new page after the page they were dropped on
+- **Keyboard shortcuts** — for every tool and common action; press `?` for the searchable list
+- **Tabs** — several documents open at once, each with its own edits and undo history; unsaved work in all of them can be recovered
+- **Settings** — tabs, comments, OCR engine, theme and layout, plus a troubleshooting page with browser checks and resets
 - **Unsaved-changes guard** — browser prompts before navigating away if there are pending edits
 
 ---

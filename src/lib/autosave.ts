@@ -2,17 +2,15 @@ import { create } from "zustand";
 import {
   getDocumentSnapshot,
   isDocumentDirty,
-  restoreDocumentSnapshot,
   useEditorStore,
   type DocumentSnapshot,
 } from "../store/useEditorStore";
-import { useToastStore } from "../store/useToastStore";
 
 /**
- * Autosave + crash recovery. While a document is dirty we keep a single recovery
- * slot in IndexedDB: the source File (stored once, rewritten only when the File
+ * Autosave + crash recovery. While a document is dirty we keep a recovery slot for
+ * it in IndexedDB, one per tab: the source File (stored once, rewritten only when the File
  * identity changes — insert/merge swap it) plus a small meta record holding the
- * undoable snapshot. On the next start the user is offered to restore it.
+ * undoable snapshot. On the next start the user is offered to restore them all.
  *
  * Everything here fails soft: IndexedDB can be missing (private mode, old
  * browsers) or full, and autosave is a convenience, so errors only produce a
@@ -26,14 +24,23 @@ const AUTOSAVE_MAX_WAIT_MS = 10_000;
 
 const DB_NAME = "pdf-editor-recovery";
 const STORE = "slots";
-const KEY_FILE = "file";
-const KEY_META = "meta";
 
-/** What's stored under KEY_META. `snapshot.file` is nulled — the File lives under
+/** The slot used before tabs existed, whose keys carry no id. Also where work
+ * goes while no tab has claimed a slot. */
+const UNTABBED = "untabbed";
+const fileKey = (id: string) => (id === UNTABBED ? "file" : `file:${id}`);
+const metaKey = (id: string) => (id === UNTABBED ? "meta" : `meta:${id}`);
+/** The slot a meta key belongs to, or null for any other key. */
+function slotOfMetaKey(key: IDBValidKey): string | null {
+  if (key === "meta") return UNTABBED;
+  return typeof key === "string" && key.startsWith("meta:") ? key.slice(5) : null;
+}
+
+/** What's stored under a slot's meta key. `snapshot.file` is nulled — the File lives under
  * its own key so it isn't rewritten on every save. */
 type RecoveryMeta = { fileName: string; savedAt: number; snapshot: DocumentSnapshot };
 
-export type RecoveryRecord = RecoveryMeta & { file: File };
+export type RecoveryRecord = RecoveryMeta & { id: string; file: File };
 
 // ---------------------------------------------------------------------------
 // IndexedDB wrapper (raw, promise-based)
@@ -73,32 +80,42 @@ async function withStore(
   }
 }
 
-async function putRecord(file: File | null, meta: RecoveryMeta): Promise<void> {
+async function putRecord(id: string, file: File | null, meta: RecoveryMeta): Promise<void> {
   // Both keys go in one transaction so a reader never sees a new file with an
   // old snapshot (or vice versa).
   await withStore("readwrite", (store) => {
     const reqs: IDBRequest[] = [];
-    if (file) reqs.push(store.put(file, KEY_FILE));
-    reqs.push(store.put(meta, KEY_META));
+    if (file) reqs.push(store.put(file, fileKey(id)));
+    reqs.push(store.put(meta, metaKey(id)));
     return reqs;
   });
 }
 
-async function readRecord(): Promise<RecoveryRecord | null> {
-  const [file, meta] = await withStore("readonly", (store) => [
-    store.get(KEY_FILE),
-    store.get(KEY_META),
-  ]);
-  if (!(file instanceof Blob) || !meta || typeof meta !== "object") return null;
-  const m = meta as RecoveryMeta;
-  // Blobs round-trip as Blob in some engines; normalise back to a File.
-  const asFile =
-    file instanceof File ? file : new File([file], m.fileName, { type: "application/pdf" });
-  return { ...m, file: asFile };
+/** Every complete slot, most recently saved first. */
+async function readRecords(): Promise<RecoveryRecord[]> {
+  const [keys] = await withStore("readonly", (store) => [store.getAllKeys()]);
+  const ids = (keys as IDBValidKey[]).map(slotOfMetaKey).filter((id) => id !== null);
+  if (!ids.length) return [];
+  const values = await withStore("readonly", (store) =>
+    ids.flatMap((id) => [store.get(fileKey(id)), store.get(metaKey(id))]),
+  );
+  return ids
+    .flatMap((id, i): RecoveryRecord[] => {
+      const file = values[i * 2];
+      const meta = values[i * 2 + 1] as RecoveryMeta | undefined;
+      if (!(file instanceof Blob) || !meta || typeof meta !== "object") return [];
+      // Blobs round-trip as Blob in some engines; normalise back to a File.
+      const asFile =
+        file instanceof File ? file : new File([file], meta.fileName, { type: "application/pdf" });
+      return [{ ...meta, id, file: asFile }];
+    })
+    .sort((a, b) => b.savedAt - a.savedAt);
 }
 
-async function deleteRecord(): Promise<void> {
-  await withStore("readwrite", (store) => [store.clear()]);
+async function deleteRecords(ids: string[]): Promise<void> {
+  await withStore("readwrite", (store) =>
+    ids.flatMap((id) => [store.delete(fileKey(id)), store.delete(metaKey(id))]),
+  );
 }
 
 let warned = false;
@@ -112,22 +129,53 @@ function warnOnce(err: unknown): void {
 // Autosave scheduling
 // ---------------------------------------------------------------------------
 
-/** The File currently stored in IDB, so an unchanged File isn't rewritten. */
-let fileInDb: File | null = null;
-/** The (file, revision) last written, so a redundant flush is skipped. */
-let lastWritten: { file: File; revision: number } | null = null;
-/** Bumped by clear/reset so writes queued before it are dropped. */
-let generation = 0;
+type Slot = {
+  id: string;
+  /** The File currently stored in IDB, so an unchanged File isn't rewritten. */
+  file: File | null;
+  /** The (file, revision) last written, so a redundant flush is skipped. */
+  written: { file: File; revision: number } | null;
+  /** Bumped when the slot is emptied, so writes queued before that are dropped. */
+  generation: number;
+};
+
+const newSlot = (id: string): Slot => ({ id, file: null, written: null, generation: 0 });
+const slots = new Map<string, Slot>();
+/** The slot of the document on screen. */
+let slot: Slot = newSlot(UNTABBED);
 /** Writes are serialised so a delete can't be overtaken by an older save. */
 let queue: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let firstPendingAt: number | null = null;
-/** True from startup until the user answers the recovery prompt: the slot still
- * holds last session's work, so we must not overwrite or delete it. */
-let recoveryPending = false;
-let pendingRecord: RecoveryRecord | null = null;
-/** Whether the user has been told that autosave is paused behind the prompt. */
-let pausedNoticeShown = false;
+/** Last session's work, waiting for the user's answer. Each keeps its own slot,
+ * so new work never touches it. */
+let pendingRecords: RecoveryRecord[] = [];
+
+/** Say which tab is on screen. Its work goes to its own slot from now on, so
+ * save the outgoing one first (flushAutosave). */
+export function setAutosaveSlot(id: string): void {
+  slot = slots.get(id) ?? newSlot(id);
+  slots.set(id, slot);
+}
+
+/** Forget a slot's contents: the work is saved, or the user let it go. */
+function emptySlots(targets: Slot[]): Promise<void> {
+  for (const s of targets) {
+    s.generation += 1;
+    s.file = null;
+    s.written = null;
+  }
+  const ids = targets.map((s) => s.id);
+  queue = queue.then(() => deleteRecords(ids).catch(warnOnce));
+  return queue;
+}
+
+/** A tab was closed: drop its saved work. */
+export function dropAutosaveSlot(id: string): Promise<void> {
+  const target = slots.get(id) ?? newSlot(id);
+  slots.delete(id);
+  return emptySlots([target]);
+}
 
 function clearTimer(): void {
   if (timer !== null) clearTimeout(timer);
@@ -135,36 +183,35 @@ function clearTimer(): void {
   firstPendingAt = null;
 }
 
-/** Save the open document now (no-op when clean, already saved, or while the
- * recovery prompt is unanswered). Resolves once the write has settled. */
+/** Save the open document now (no-op when clean or already saved). Resolves once the write has settled. */
 export function flushAutosave(): Promise<void> {
   clearTimer();
   const state = useEditorStore.getState();
-  if (recoveryPending || !isDocumentDirty(state) || !state.file) return queue;
+  if (!isDocumentDirty(state) || !state.file) return queue;
   const file = state.file;
-  if (lastWritten && lastWritten.file === file && lastWritten.revision === state.revision) {
-    return queue;
-  }
+  // The tab on screen may have changed by the time the queued write runs.
+  const target = slot;
+  if (target.written?.file === file && target.written.revision === state.revision) return queue;
   // Capture synchronously: the store keeps moving while the write is queued.
   const snapshot = { ...getDocumentSnapshot(), file: null };
   const revision = state.revision;
-  const gen = generation;
+  const gen = target.generation;
   // Recorded up front so a flush that arrives while this write is in flight
   // (timer + pagehide) doesn't queue a duplicate.
-  lastWritten = { file, revision };
+  target.written = { file, revision };
   queue = queue.then(async () => {
-    if (gen !== generation) return;
+    if (gen !== target.generation) return;
     try {
-      await putRecord(fileInDb === file ? null : file, {
+      await putRecord(target.id, target.file === file ? null : file, {
         fileName: file.name,
         savedAt: Date.now(),
         snapshot,
       });
-      fileInDb = file;
+      target.file = file;
     } catch (err) {
       // The File may or may not have landed; rewrite it next time.
-      fileInDb = null;
-      if (gen === generation) lastWritten = null;
+      target.file = null;
+      if (gen === target.generation) target.written = null;
       warnOnce(err);
     }
   });
@@ -189,18 +236,10 @@ function scheduleAutosave(): void {
  */
 export function startAutosave(): () => void {
   const unsubscribe = useEditorStore.subscribe((state, prev) => {
-    if (state.revision === prev.revision || !isDocumentDirty(state)) return;
-    // Saving now would overwrite last session's unanswered work, so autosave
-    // waits for the prompt — say so once rather than silently not saving.
-    if (recoveryPending && pendingRecord && !pausedNoticeShown) {
-      pausedNoticeShown = true;
-      useToastStore
-        .getState()
-        .addToast(
-          "Autosave is paused until you recover or discard your earlier unsaved changes.",
-          "info",
-        );
-    }
+    // A document that arrives already changed (a new combination, recovered
+    // work) can have the same revision as the one it replaces on screen.
+    if (state.revision === prev.revision && state.file === prev.file) return;
+    if (!isDocumentDirty(state)) return;
     scheduleAutosave();
   });
   const onVisibility = () => {
@@ -217,19 +256,11 @@ export function startAutosave(): () => void {
   };
 }
 
-/**
- * Call after the document was successfully downloaded: drop the recovery slot
- * (the work is saved). Leaves the slot alone while last session's recovery
- * prompt is still unanswered — that work isn't what was just downloaded.
- */
+/** Call after the document was successfully downloaded: drop its recovery slot
+ * (the work is saved). */
 export function clearRecoveryAfterSave(): Promise<void> {
   clearTimer();
-  generation += 1;
-  if (!recoveryPending) {
-    fileInDb = null;
-    lastWritten = null;
-    queue = queue.then(() => deleteRecord().catch(warnOnce));
-  }
+  void emptySlots([slot]);
   // Edits made while the export ran are still unsaved; keep protecting them.
   if (isDocumentDirty()) scheduleAutosave();
   return queue;
@@ -246,72 +277,52 @@ export function markDocumentSaved(revision: number): void {
 // Recovery prompt
 // ---------------------------------------------------------------------------
 
-type RecoveryInfo = { fileName: string; savedAt: number };
+type RecoveryInfo = { fileName: string; savedAt: number; count: number };
 
-/** What the banner renders; null when there's nothing to offer. */
+/** What the banner renders (the latest document, and how many there are); null
+ * when there's nothing to offer. */
 export const useRecoveryStore = create<{ info: RecoveryInfo | null }>(() => ({ info: null }));
 
-/** Look for a recovery slot at startup and, if found, show the prompt. Skipped
- * when the user has already opened a document. */
+/** Look for work left by the last session and, if found, show the prompt. */
 export async function checkForRecovery(): Promise<void> {
-  if (pendingRecord) return;
-  // Hold off autosave writes until we know whether the slot has something to protect.
-  recoveryPending = true;
-  let record: RecoveryRecord | null = null;
+  if (pendingRecords.length) return;
+  let records: RecoveryRecord[] = [];
   try {
-    record = await readRecord();
+    records = await readRecords();
   } catch (err) {
     warnOnce(err);
   }
-  if (!record || useEditorStore.getState().file) {
-    recoveryPending = false;
-    if (isDocumentDirty()) scheduleAutosave();
-    return;
-  }
-  pendingRecord = record;
-  useRecoveryStore.setState({ info: { fileName: record.fileName, savedAt: record.savedAt } });
-}
-
-/** Open the stored file the normal way, then re-apply the saved edits once the
- * viewer has loaded it (an encrypted PDF still asks for its password first). */
-export function recoverPending(): void {
-  const record = pendingRecord;
-  if (!record) return;
-  pendingRecord = null;
-  recoveryPending = false;
-  useRecoveryStore.setState({ info: null });
-
-  const { file } = record;
-  // The slot already holds exactly this File; don't write it again.
-  fileInDb = file;
-  lastWritten = null;
-  const snapshot: DocumentSnapshot = { ...record.snapshot, file };
-
-  useEditorStore.getState().setFile(file);
-  const unsubscribe = useEditorStore.subscribe((state) => {
-    // The user opened something else before this finished: give up quietly.
-    if (state.file !== file) return unsubscribe();
-    if (state.numPages > 0) {
-      unsubscribe();
-      restoreDocumentSnapshot(snapshot);
-      useToastStore.getState().addToast("Recovered your unsaved changes", "success");
-    }
+  // Leave out anything this session saved while we were looking.
+  records = records.filter(({ id }) => {
+    const own = id === slot.id ? slot : slots.get(id);
+    return !own?.written && !own?.file;
   });
+  if (!records.length || pendingRecords.length) return;
+  pendingRecords = records;
+  const [{ fileName, savedAt }] = records;
+  useRecoveryStore.setState({ info: { fileName, savedAt, count: records.length } });
 }
 
-/** Throw the stored work away. */
-export async function discardPending(): Promise<void> {
-  if (!pendingRecord) return;
-  pendingRecord = null;
-  recoveryPending = false;
+/** Hand over last session's work to be opened, and close the prompt. Each record
+ * keeps its slot: open it in a tab with the same id. */
+export function takeRecovered(): RecoveryRecord[] {
+  const records = pendingRecords;
+  pendingRecords = [];
   useRecoveryStore.setState({ info: null });
-  generation += 1;
-  fileInDb = null;
-  lastWritten = null;
-  queue = queue.then(() => deleteRecord().catch(warnOnce));
-  await queue;
-  // Whatever is open now may have been waiting on this decision to be saved.
-  if (isDocumentDirty()) scheduleAutosave();
+  for (const { id, file } of records) {
+    // The slot already holds exactly this File; don't write it again.
+    slots.set(id, { ...newSlot(id), file });
+  }
+  return records;
+}
+
+/** Throw last session's work away. */
+export function discardPending(): Promise<void> {
+  const ids = pendingRecords.map((r) => r.id);
+  if (!ids.length) return queue;
+  pendingRecords = [];
+  useRecoveryStore.setState({ info: null });
+  return emptySlots(ids.map(newSlot));
 }
 
 /** Human-friendly age: "a moment ago", "5 minutes ago", "2 hours ago", "3 days ago". */
@@ -331,20 +342,15 @@ export function formatRelativeTime(then: number, now: number = Date.now()): stri
 
 /** Exposed for unit tests only. */
 export const __testing = {
-  readRecord,
-  deleteRecord,
+  readRecords,
+  clear: () => withStore("readwrite", (store) => [store.clear()]),
   reset(): void {
     clearTimer();
-    generation += 1;
-    fileInDb = null;
-    lastWritten = null;
+    slots.clear();
+    slot = newSlot(UNTABBED);
     queue = Promise.resolve();
-    recoveryPending = false;
-    pendingRecord = null;
-    pausedNoticeShown = false;
+    pendingRecords = [];
     warned = false;
     useRecoveryStore.setState({ info: null });
   },
-  /** The File the module believes is stored in the slot. */
-  getFileInDb: () => fileInDb,
 };

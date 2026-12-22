@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { pointerOnPage } from "../lib/layerPointer";
 import { useEditorStore, makeTextEdit } from "../store/useEditorStore";
 
 type Props = {
@@ -25,7 +26,6 @@ export function TextDrawLayer({ pageIndex }: Props) {
   const mode = useEditorStore((s) => s.mode);
   const addEdit = useEditorStore((s) => s.addEdit);
   const setMode = useEditorStore((s) => s.setMode);
-  const zoom = useEditorStore((s) => s.zoom);
 
   const layerRef = useRef<HTMLDivElement | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -34,10 +34,7 @@ export function TextDrawLayer({ pageIndex }: Props) {
   if (mode !== "addText") return null;
 
   function pointIn(e: React.PointerEvent): { x: number; y: number } {
-    // getBoundingClientRect() reports post-CSS-transform (zoomed) pixels; divide
-    // by zoom so the box is stored in unscaled VIEWER_WIDTH space.
-    const bounds = layerRef.current!.getBoundingClientRect();
-    return { x: (e.clientX - bounds.left) / zoom, y: (e.clientY - bounds.top) / zoom };
+    return pointerOnPage(e, layerRef.current!, pageIndex);
   }
 
   function onPointerDown(e: React.PointerEvent) {

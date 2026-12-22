@@ -7,6 +7,7 @@ import {
   Replace,
   RotateCcw,
   RotateCw,
+  Scaling,
   Trash2,
   X,
 } from "lucide-react";
@@ -77,6 +78,9 @@ export function PageSelectionBar() {
         {button("Rotate right", <RotateCw size={14} aria-hidden="true" />, () =>
           actions.rotateSelectedPages(90),
         )}
+        {button("Page size…", <Scaling size={14} aria-hidden="true" />, () =>
+          actions.openPageSize(undefined, "selected"),
+        )}
         {button(
           `Duplicate ${noun}`,
           <Copy size={14} aria-hidden="true" />,
@@ -99,10 +103,7 @@ export function PageSelectionBar() {
         {button(
           all ? "Can't delete every page" : `Delete ${noun}`,
           <Trash2 size={14} aria-hidden="true" />,
-          () => {
-            const q = n === 1 ? "Delete this page?" : `Delete these ${n} pages?`;
-            if (window.confirm(`${q} You can undo this.`)) actions.deleteSelectedPages();
-          },
+          () => actions.deleteSelectedPages(),
           "danger",
         )}
       </div>

@@ -11,6 +11,9 @@ import {
   degrees,
   rgb,
   StandardFonts,
+  concatTransformationMatrix,
+  popGraphicsState,
+  pushGraphicsState,
   type PDFFont,
   type PDFPage,
   type RGB,
@@ -210,7 +213,8 @@ export type ExportOptions = {
 import { COMPRESS_PRESETS } from "./compressPresets";
 import type { CompressOptions } from "./compressPresets";
 import { applyPageStamps } from "./pageStamps";
-import type { PageStamps } from "./pageStampsModel";
+import { normalizeQuarterTurn, type PageStamps } from "./pageStampsModel";
+import { cropToUserSpace, viewFrame, visibleBox, type ViewFrame } from "./pageBox";
 import type { FormValues } from "./formFields";
 import { applyFormValues, flattenForm } from "./formExport";
 import { reorderPagesInPlace } from "./pageReorder";
@@ -274,6 +278,10 @@ export async function exportEditedPdf(
 
   pdfDoc.registerFontkit(fontkit);
   const pages = pdfDoc.getPages();
+
+  // Edits are placed on the page as the file has it, before any turn or crop made
+  // here, so this has to be read first.
+  const frames = pages.map(viewFrame);
 
   // Apply per-page rotate/crop transforms before drawing edits.
   for (const op of options.pageOps ?? []) {
@@ -403,19 +411,27 @@ export async function exportEditedPdf(
     const page = pages[origToOut[edit.pageIndex]];
     if (!page) continue;
 
-    const pageWidth = page.getWidth();
-    const pageHeight = page.getHeight();
+    const frame = frames[origToOut[edit.pageIndex]];
+    if (native && isAnnotation(edit)) {
+      await writeNativeAnnotation(annotationCtx, page, edit, frame);
+      continue;
+    }
+    // Everything below draws on the page as it is seen: upright, from its bottom
+    // left corner.
+    if (frame.matrix) {
+      page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...frame.matrix));
+    }
+    await drawEdit(page, edit, frame);
+    if (frame.matrix) page.pushOperators(popGraphicsState());
+  }
+
+  async function drawEdit(page: PDFPage, edit: PdfEdit, frame: ViewFrame): Promise<void> {
+    const { width: pageWidth, height: pageHeight } = frame;
     const pdfRect = mapScreenRectToPdf(edit, pageWidth, pageHeight);
 
-    if (isAnnotation(edit)) {
-      if (native) {
-        await writeNativeAnnotation(annotationCtx, page, edit);
-        continue;
-      }
-      if (usesSharedFlatten(edit)) {
-        await flattenAnnotation(annotationCtx, page, edit);
-        continue;
-      }
+    if (isAnnotation(edit) && usesSharedFlatten(edit)) {
+      await flattenAnnotation(annotationCtx, page, edit, frame);
+      return;
     }
 
     if (edit.type === "text") {
@@ -509,26 +525,14 @@ export async function exportEditedPdf(
 
 /** Apply a rotate/crop transform to an output page. */
 function applyPageOp(page: PDFPage, op: PageOp) {
+  const ownRotation = normalizeQuarterTurn(page.getRotation().angle);
   if (op.rotation) {
-    const norm = (((Math.round(op.rotation / 90) * 90) % 360) + 360) % 360;
-    if (norm) page.setRotation(degrees(norm));
+    // On top of the turn the page came with, which the viewer already shows.
+    page.setRotation(degrees(normalizeQuarterTurn(ownRotation + op.rotation)));
   }
   if (op.crop) {
-    // Crop insets are screen px at VIEWER_WIDTH; scale to PDF units. The viewer
-    // renders the page at its *visual* width, which is the MediaBox height when
-    // the page carries a 90°/270° /Rotate — so scale against that, not getWidth.
-    // The page may already carry a non-zero crop box origin, so offset from it.
-    const existingRot = ((page.getRotation().angle % 360) + 360) % 360;
-    const visualWidth = existingRot % 180 === 0 ? page.getWidth() : page.getHeight();
-    const scale = visualWidth / VIEWER_W;
-    const box = page.getCropBox();
-    const left = box.x + op.crop.left * scale;
-    const bottom = box.y + op.crop.bottom * scale;
-    const width = box.width - (op.crop.left + op.crop.right) * scale;
-    const height = box.height - (op.crop.top + op.crop.bottom) * scale;
-    if (width > 0 && height > 0) {
-      page.setCropBox(left, bottom, width, height);
-    }
+    const box = cropToUserSpace(op.crop, visibleBox(page), ownRotation);
+    if (box.width > 0 && box.height > 0) page.setCropBox(box.x, box.y, box.width, box.height);
   }
 }
 

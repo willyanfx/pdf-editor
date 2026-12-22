@@ -35,6 +35,8 @@ type CommentsUiState = {
   /** How a download treats comments: keep them as native PDF comments, or
    * flatten them into the page. */
   exportMode: AnnotationMode;
+  /** The user has picked `exportMode` themself, so a download needn't ask. */
+  exportModeChosen: boolean;
   /** Which stamp the stamp tool places (a STAMP_PRESETS id). */
   stampId: string;
 
@@ -57,13 +59,14 @@ export const useCommentsUiStore = create<CommentsUiState>()(
     (set) => ({
       authorName: "",
       exportMode: "flatten",
+      exportModeChosen: false,
       stampId: "Approved",
       filters: NO_FILTERS,
       sort: "page",
       expandedId: null,
 
       setAuthorName: (authorName) => set({ authorName }),
-      setExportMode: (exportMode) => set({ exportMode }),
+      setExportMode: (exportMode) => set({ exportMode, exportModeChosen: true }),
       setStampId: (stampId) => set({ stampId }),
       setFilters: (patch) => set((s) => ({ filters: { ...s.filters, ...patch } })),
       clearFilters: () => set({ filters: NO_FILTERS }),
@@ -75,6 +78,7 @@ export const useCommentsUiStore = create<CommentsUiState>()(
       partialize: (s) => ({
         authorName: s.authorName,
         exportMode: s.exportMode,
+        exportModeChosen: s.exportModeChosen,
         stampId: s.stampId,
       }),
     },

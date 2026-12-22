@@ -2,7 +2,17 @@ import { create } from "zustand";
 import type { AttachmentEntry } from "../lib/attachments";
 import type { LayerState } from "../lib/layers";
 import type { PageLayout } from "../lib/pageLayout";
-import { applyTheme, initialTheme, storeTheme, type Theme } from "../lib/theme";
+import {
+  applyTheme,
+  initialTheme,
+  initialThemeChoice,
+  resolveTheme,
+  storeTheme,
+  systemPrefersDark,
+  watchSystemTheme,
+  type Theme,
+  type ThemeChoice,
+} from "../lib/theme";
 
 /**
  * Viewing state that isn't document data: how pages are laid out, the color
@@ -40,7 +50,10 @@ function saveLayout(value: SavedLayout): void {
 }
 
 type ViewerState = {
+  /** The theme on screen. */
   theme: Theme;
+  /** The setting behind it. */
+  themeChoice: ThemeChoice;
   pageLayout: PageLayout;
   /** In two-page view, show the first page alone on the right. */
   coverPage: boolean;
@@ -53,10 +66,12 @@ type ViewerState = {
   /** A page to scroll to once the document finishes (re)loading: adding pages
    * swaps the file, which sends the scroll position back to the top. */
   revealPage: number | null;
+  /** The page being cropped or resized by hand, shown whole meanwhile. */
+  pageTool: { page: number; kind: "crop" | "size" } | null;
   /** Bumped when layer visibility changes, so page canvases re-render. */
   layerVersion: number;
 
-  setTheme: (theme: Theme) => void;
+  setThemeChoice: (choice: ThemeChoice) => void;
   toggleTheme: () => void;
   setPageLayout: (layout: PageLayout) => void;
   setCoverPage: (cover: boolean) => void;
@@ -70,20 +85,23 @@ const saved = readSavedLayout();
 
 export const useViewerStore = create<ViewerState>()((set, get) => ({
   theme: initialTheme(),
+  themeChoice: initialThemeChoice(),
   pageLayout: saved.pageLayout,
   coverPage: saved.coverPage,
   fullscreen: false,
   attachments: [],
   layers: null,
   revealPage: null,
+  pageTool: null,
   layerVersion: 0,
 
-  setTheme: (theme) => {
+  setThemeChoice: (themeChoice) => {
+    const theme = resolveTheme(themeChoice, systemPrefersDark());
     applyTheme(theme);
-    storeTheme(theme);
-    set({ theme });
+    storeTheme(themeChoice);
+    set({ theme, themeChoice });
   },
-  toggleTheme: () => get().setTheme(get().theme === "dark" ? "light" : "dark"),
+  toggleTheme: () => get().setThemeChoice(get().theme === "dark" ? "light" : "dark"),
   setPageLayout: (pageLayout) => {
     saveLayout({ pageLayout, coverPage: get().coverPage });
     set({ pageLayout });
@@ -104,5 +122,10 @@ export const useViewerStore = create<ViewerState>()((set, get) => ({
 
 /** Put the saved/OS theme on <html>. Called once at startup, before first render. */
 export function initTheme(): void {
-  applyTheme(useViewerStore.getState().theme);
+  const { theme } = useViewerStore.getState();
+  applyTheme(theme);
+  watchSystemTheme(() => {
+    const { themeChoice, setThemeChoice } = useViewerStore.getState();
+    if (themeChoice === "system") setThemeChoice("system");
+  });
 }

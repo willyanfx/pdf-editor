@@ -8,6 +8,8 @@ export type RailButtonProps = {
   /** When true, the button is a toggle and exposes its state via aria-pressed. */
   toggle?: boolean;
   disabled?: boolean;
+  /** A count shown on the button's corner; nothing when 0. */
+  badge?: number;
   /** Extra aria attributes (e.g. aria-expanded, aria-haspopup). */
   "aria-expanded"?: boolean;
   "aria-haspopup"?: "dialog" | "menu" | "listbox" | "tree" | "grid" | boolean;
@@ -26,6 +28,7 @@ export function RailButton({
   active,
   toggle,
   disabled,
+  badge,
   onClick,
   ...aria
 }: RailButtonProps) {
@@ -72,6 +75,11 @@ export function RailButton({
       {...aria}
     >
       {icon}
+      {!!badge && (
+        <span className="rail-badge" aria-hidden="true">
+          {badge > 99 ? "99+" : badge}
+        </span>
+      )}
       {tipAt && !aria["aria-expanded"] && (
         <span className="rail-tip" aria-hidden="true" style={tipAt}>
           {label}

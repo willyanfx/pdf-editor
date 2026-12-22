@@ -1,3 +1,5 @@
+import { useEditorStore } from "../store/useEditorStore";
+
 /**
  * Pointer → page-space mapping for the overlay layers inside PdfViewer's
  * `.page-transform` div.
@@ -58,4 +60,23 @@ export function clientToLayerPoint(
     rotation,
   );
   return { x: fromCenter.x + size.width / 2, y: fromCenter.y + size.height / 2 };
+}
+
+/** Where on a page a pointer is, in the page's own space, whatever the zoom and
+ * however the page is turned. `layer` is an overlay that covers the page. */
+export function pointerOnPage(
+  e: { clientX: number; clientY: number },
+  layer: HTMLElement,
+  pageIndex: number,
+): { x: number; y: number } {
+  const { pageOps, zoom } = useEditorStore.getState();
+  return clientToLayerPoint(
+    { x: e.clientX, y: e.clientY },
+    {
+      bounds: layer.getBoundingClientRect(),
+      size: { width: layer.offsetWidth, height: layer.offsetHeight },
+      rotation: pageOps.find((op) => op.pageIndex === pageIndex)?.rotation ?? 0,
+      zoom,
+    },
+  );
 }

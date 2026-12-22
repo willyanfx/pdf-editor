@@ -204,10 +204,12 @@ test("a rotated page does not overlap its neighbour in two-page view", async ({ 
   await page.getByRole("button", { name: "Two-page view" }).click();
   await expect
     .poll(async () => {
-      const pos = await pagePositions(page);
-      return !!pos[0] && !!pos[1] && pos[1][1] === pos[0][1];
+      const tops = await page
+        .locator(".page-transform")
+        .evaluateAll((all) => all.slice(0, 2).map((el) => el.getBoundingClientRect().top));
+      return Math.abs(tops[1] - tops[0]);
     })
-    .toBe(true);
+    .toBeLessThan(1);
   // The rotated page's visual box (page 2) must start where page 1's ends.
   const rects = await page.evaluate(() =>
     [0, 1].map((i) => {
@@ -247,7 +249,7 @@ test("dark theme toggles, persists across reloads, and leaves the page white", a
   await page.getByRole("button", { name: "Dark theme" }).click();
   await expect(html).toHaveAttribute("data-theme", "dark");
   const paper = await page
-    .locator('.page-shell[data-page-index="0"]')
+    .locator('.page-shell[data-page-index="0"] .page-transform')
     .evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(paper).toBe("rgb(255, 255, 255)");
   const stage = await page

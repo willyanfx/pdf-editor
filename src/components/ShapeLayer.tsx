@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { pointerOnPage } from "../lib/layerPointer";
 import { useEditorStore, type EditorMode } from "../store/useEditorStore";
 import { newMarkMeta } from "../store/useCommentsUiStore";
 import {
@@ -50,7 +51,6 @@ export function ShapeLayer({ pageIndex }: Props) {
   const mode = useEditorStore((s) => s.mode);
   const addEdit = useEditorStore((s) => s.addEdit);
   const setMode = useEditorStore((s) => s.setMode);
-  const zoom = useEditorStore((s) => s.zoom);
 
   const layerRef = useRef<HTMLDivElement | null>(null);
   const startRef = useRef<Pt | null>(null);
@@ -110,10 +110,7 @@ export function ShapeLayer({ pageIndex }: Props) {
   if (!active) return null;
 
   function pointIn(e: React.PointerEvent): Pt {
-    // getBoundingClientRect() reports post-CSS-transform (zoomed) pixels; divide
-    // by zoom so shapes are stored in unscaled VIEWER_WIDTH space.
-    const bounds = layerRef.current!.getBoundingClientRect();
-    return { x: (e.clientX - bounds.left) / zoom, y: (e.clientY - bounds.top) / zoom };
+    return pointerOnPage(e, layerRef.current!, pageIndex);
   }
 
   function onPointerDown(e: React.PointerEvent) {

@@ -181,11 +181,18 @@ kbd {
   /* Width of the open side panel, which overlays the canvas's left edge; the
      floating view controls and tool bar center in the space beside it. */
   --panel-w: 0px;
+  /* Height of the tab strip; 0 while it isn't showing. */
+  --tabs-h: 0px;
   display: grid;
   /* minmax(0, …) pins the work row to the viewport even when the rail's
      content is taller, so the floating view controls stay on screen. */
-  grid-template: var(--topbar-h) minmax(0, 1fr) / var(--rail-w) minmax(0, 1fr);
+  grid-template:
+    var(--topbar-h) var(--tabs-h) minmax(0, 1fr)
+    / var(--rail-w) minmax(0, 1fr);
   height: 100vh;
+}
+.app:has(> .tab-strip) {
+  --tabs-h: 38px;
 }
 
 /* The side panel's width lives here (one value drives the panel and the
@@ -201,6 +208,100 @@ kbd {
 }
 .app:has(.side-panel.wide) {
   --panel-w: 300px;
+}
+
+/* Tab strip ------------------------------------------------------------ */
+
+.tab-strip {
+  grid-area: 2 / 2 / 3 / 3;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 8px;
+  background: var(--topbar-bg);
+  border-bottom: 1px solid var(--topbar-border);
+}
+.tab-list {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.doc-tab {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  min-width: 96px;
+  max-width: 220px;
+  height: 30px;
+  border-radius: var(--r-md);
+  color: var(--topbar-muted);
+  transition: background var(--t-fast);
+}
+.doc-tab:hover {
+  background: var(--rail-hover-bg);
+}
+.doc-tab.active {
+  background: var(--accent-soft);
+  color: var(--topbar-fg);
+}
+.doc-tab-name {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px 0 10px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.doc-tab-name > svg {
+  flex: none;
+}
+.doc-tab-name > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-tab-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.doc-tab-close,
+.tab-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 3px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--topbar-muted);
+  cursor: pointer;
+}
+.tab-add {
+  width: 28px;
+  height: 28px;
+}
+.doc-tab-close:hover,
+.tab-add:hover {
+  background: var(--rail-hover-bg);
+  color: var(--topbar-fg);
 }
 
 /* Top bar -------------------------------------------------------------- */
@@ -479,7 +580,7 @@ kbd {
 /* View controls (page nav, zoom, layout) — a pill floating over the canvas -- */
 
 .bottombar {
-  grid-area: 2 / 2 / 3 / 3;
+  grid-area: 3 / 2 / 4 / 3;
   align-self: end;
   justify-self: center;
   z-index: 45;
@@ -673,7 +774,7 @@ kbd {
 /* Tool rail ------------------------------------------------------------ */
 
 .tool-rail {
-  grid-area: 2 / 1 / 3 / 2;
+  grid-area: 2 / 1 / 4 / 2;
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -828,14 +929,10 @@ kbd {
   }
 }
 
-.rail-spacer {
-  flex: 1;
-}
-
 /* Active-tool bar: names the current tool, says how to use it, offers a way
    out. Floats at the top of the canvas while any tool other than Select is on. */
 .tool-hint {
-  grid-area: 2 / 2 / 3 / 3;
+  grid-area: 3 / 2 / 4 / 3;
   align-self: start;
   justify-self: center;
   z-index: 45;
@@ -924,7 +1021,7 @@ kbd {
 /* Empty state ---------------------------------------------------------- */
 
 .empty {
-  grid-area: 2 / 2 / 3 / 3;
+  grid-area: 3 / 2 / 4 / 3;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1263,6 +1360,20 @@ kbd {
   min-width: 0;
 }
 
+.toast-action {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.toast-action:hover {
+  background: var(--bg-subtle);
+}
 .toast-dismiss {
   flex: 0 0 auto;
   display: inline-flex;
@@ -1402,7 +1513,7 @@ kbd {
 /* PDF + editable overlay ---------------------------------------------- */
 
 .pdf-wrapper {
-  grid-area: 2 / 2 / 3 / 3;
+  grid-area: 3 / 2 / 4 / 3;
   /* The bottom inset keeps the last page clear of the floating view controls. */
   padding: 24px 24px 88px;
   display: flex;
@@ -1442,11 +1553,9 @@ kbd {
 .page-shell {
   /* Positioned absolutely by the virtualizer (see PdfViewer). The inter-page gap
      is reserved by the virtual slot, not a margin here. */
-  background: var(--paper);
   /* The document is always light, so its form widgets (pdf.js annotation layer)
      must not pick up the dark theme's color-scheme. */
   color-scheme: light;
-  box-shadow: var(--page-shadow);
   line-height: 0;
 }
 
@@ -2161,6 +2270,11 @@ kbd {
   pointer-events: auto;
 }
 
+/* Clear of a note's small pin, which is itself a button. */
+.edit-box > .comment-pin ~ .drag-handle {
+  bottom: -19px;
+}
+
 .drag-handle:active {
   cursor: grabbing;
 }
@@ -2170,6 +2284,9 @@ kbd {
 .page-transform {
   position: absolute;
   inset: 0;
+  /* The paper turns and is cropped with the page. */
+  background: var(--paper);
+  box-shadow: var(--page-shadow);
   transform-origin: center center;
 }
 
@@ -2228,20 +2345,136 @@ kbd {
   border-radius: 3px 3px 3px 0;
   cursor: pointer;
 }
-.comment-body {
+/* The note itself. Its transform (set inline) cancels page zoom and rotation, so
+   it is always upright and the same size on screen. */
+.note-bubble {
   position: absolute;
-  top: 22px;
-  left: 0;
-  width: 180px;
-  min-height: 56px;
+  z-index: 6;
+  transform-origin: 0 0;
+  width: 248px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 6px 24px oklch(0% 0 0 / 0.22);
+  font-size: 13px;
+  cursor: default;
+}
+/* Later siblings (other edit boxes) must not paint over an open note. */
+.edit-box:has(> .note-bubble) {
+  z-index: 5 !important;
+}
+.note-bubble-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 6px;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+.note-bubble-head span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-bubble-head span:last-child {
+  flex: none;
+}
+.comment-body {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  max-height: 220px;
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
   background: var(--surface);
   color: var(--fg);
-  font-size: 12px;
-  resize: both;
-  z-index: 3;
+  font: inherit;
+  line-height: 1.4;
+  resize: vertical;
+}
+.note-bubble-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+.note-colors {
+  display: flex;
+  gap: 5px;
+}
+.note-colors button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid oklch(0% 0 0 / 0.25);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.note-colors button[aria-checked="true"] {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+}
+.note-delete {
+  display: inline-flex;
+  margin-left: auto;
+  padding: 5px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.note-delete:hover {
+  color: var(--error);
+}
+.note-done {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--fg);
+  color: var(--surface);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* "Add a note" on a selected highlight, shape or stamp: under the delete button. */
+.note-btn {
+  position: absolute;
+  top: 40px;
+  left: calc(100% + 8px);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--fg);
+  color: var(--surface);
+  cursor: pointer;
+  box-shadow: 0 1px 4px oklch(0% 0 0 / 0.25);
+}
+
+/* How many comments the document has, on the rail's Comments button. */
+.rail-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
 }
 
 /* Annotate drag overlay (highlight/underline/strikeout/comment) --------- */
@@ -2340,39 +2573,146 @@ kbd {
   color: white;
 }
 
+.page-actions-bar {
+  transform-origin: top right;
+}
+.page-actions-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.page-actions-bar button.danger:disabled:hover {
+  background: transparent;
+  color: var(--fg);
+}
+/* Bar of the crop and page size tools, above the view controls. */
+.page-tool-bar {
+  position: fixed;
+  left: calc(50% + var(--rail-w) / 2);
+  bottom: 74px;
+  transform: translateX(-50%);
+  z-index: 46;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--page-shadow);
+  color: var(--fg);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.page-tool-bar span {
+  margin-right: 6px;
+}
+.page-tool-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.page-tool-bar input,
+.page-tool-bar select {
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+.page-tool-bar input {
+  width: 68px;
+}
+.page-tool-bar input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+.page-tool-bar button {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.page-tool-bar button:hover:not(:disabled) {
+  background: oklch(60% 0.02 250 / 0.14);
+}
+.page-tool-bar button.primary,
+.page-tool-bar button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.page-tool-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Over the neighbouring pages, which the frame may be pulled across. */
+.page-shell.has-tool {
+  z-index: 7;
+}
+.artboard {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  touch-action: none;
+}
+.artboard-paper {
+  position: absolute;
+  background: var(--paper);
+}
+.artboard-frame {
+  position: absolute;
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 9999px oklch(0% 0 0 / 0.45);
+  cursor: move;
+}
+.artboard-handle {
+  position: absolute;
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--accent);
+  border-radius: 2px;
+  background: white;
+}
+/* A larger target than what is drawn. */
+.artboard-handle::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
 .crop-overlay {
   position: absolute;
   inset: 0;
   z-index: 5;
+  overflow: hidden;
   cursor: crosshair;
   background: oklch(0% 0 0 / 0.18);
   touch-action: none;
 }
+/* The shade around the kept part takes over. */
+.crop-overlay.has-rect {
+  background: transparent;
+}
 .crop-rect {
   position: absolute;
-  border: 2px solid white;
-  box-shadow: 0 0 0 9999px oklch(0% 0 0 / 0.35);
-}
-.crop-confirm {
-  position: absolute;
-  right: -13px;
-  bottom: -13px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: var(--success, #2f9e44);
-  color: white;
-  cursor: pointer;
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 9999px oklch(0% 0 0 / 0.5);
 }
 
 /* Page organizer panel -------------------------------------------------- */
 .page-panel {
   position: fixed;
-  top: var(--topbar-h);
+  top: calc(var(--topbar-h) + var(--tabs-h));
   left: var(--rail-w);
   bottom: 0;
   width: 168px;
@@ -2507,7 +2847,7 @@ kbd {
 /* Find bar -------------------------------------------------------------- */
 .find-bar {
   position: fixed;
-  top: calc(var(--topbar-h) + 12px);
+  top: calc(var(--topbar-h) + var(--tabs-h) + 12px);
   right: 16px;
   z-index: 80;
   display: flex;
@@ -3125,7 +3465,7 @@ kbd {
 
 .recovery-banner {
   position: fixed;
-  top: 60px;
+  top: calc(var(--topbar-h) + var(--tabs-h) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 70;
@@ -3166,7 +3506,7 @@ kbd {
    "Pages | Bookmarks" switch; the page panel is re-seated inside it. */
 .side-panel {
   position: fixed;
-  top: var(--topbar-h);
+  top: calc(var(--topbar-h) + var(--tabs-h));
   left: var(--rail-w);
   bottom: 0;
   width: var(--panel-w);
@@ -3965,9 +4305,11 @@ p.page-sel-error {
 /* Full screen: the document alone. Chrome returns when the browser leaves
    full screen (Esc), restoring the sidebar exactly as it was. */
 .app.is-fullscreen {
+  --tabs-h: 0px;
   grid-template: 1fr / 1fr;
 }
 .app.is-fullscreen > .topbar,
+.app.is-fullscreen > .tab-strip,
 .app.is-fullscreen > .tool-rail,
 .app.is-fullscreen > .bottombar,
 .app.is-fullscreen > .tool-hint,
@@ -5141,4 +5483,204 @@ p.page-sel-error {
   color: var(--fg-muted);
   font-size: 11px;
   line-height: 1.35;
+}
+
+/* Settings ------------------------------------------------------------- */
+
+.split-dialog.settings {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  width: min(760px, 94vw);
+  height: min(560px, 86vh);
+  padding: 0;
+  overflow: hidden;
+}
+.settings h2,
+.settings h3,
+.settings h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 8px;
+  border-right: 1px solid var(--border);
+}
+.settings-nav h2 {
+  padding: 0 10px 12px;
+}
+.settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-nav button svg {
+  flex: none;
+}
+.settings-nav button:hover {
+  color: var(--fg);
+}
+.settings-nav button[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent-soft-fg);
+  font-weight: 500;
+}
+.settings-page {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.settings-page section + section {
+  margin-top: 22px;
+}
+.settings-page h4 {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 46px;
+}
+.settings-label small {
+  display: block;
+  margin-top: 1px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.settings-row select,
+.settings-row input[type="text"],
+.settings-search {
+  flex: none;
+  width: 210px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+}
+.settings-search {
+  width: 100%;
+  margin-bottom: 16px;
+}
+.settings-row input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+}
+.settings-note {
+  margin: 8px 0 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.shortcut-list {
+  margin: 0;
+}
+.shortcut-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 32px;
+}
+.shortcut-list dd {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.shortcut-list kbd {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--fg);
+  /* The monospace font squeezes ⌘ and ⇧. */
+  font: inherit;
+  font-size: 12px;
+}
+.shortcut-list dd:not(.is-limited):not(:has(kbd)) {
+  color: var(--fg);
+}
+.settings-problem {
+  border-bottom: 1px solid var(--border);
+}
+.settings-problem summary {
+  padding: 9px 0;
+  cursor: pointer;
+}
+.settings-problem p {
+  margin: 0 0 12px;
+  padding-left: 14px;
+  color: var(--fg-muted);
+  line-height: 1.5;
+}
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+}
+@media (max-width: 640px) {
+  .split-dialog.settings {
+    grid-template: auto minmax(0, 1fr) / 1fr;
+  }
+  .settings-nav {
+    flex-direction: row;
+    padding: 8px;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .settings-nav h2 {
+    display: none;
+  }
+  .settings-nav button {
+    flex: none;
+  }
+  .settings-row {
+    flex-wrap: wrap;
+    padding: 6px 0;
+  }
+}
+
+/* Page size dialog ------------------------------------------------------ */
+.page-size-custom label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.page-size-custom input {
+  width: 90px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg, #fff);
+  color: var(--fg);
+  font: inherit;
+}
+.page-size-custom input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+.page-size-drag {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }

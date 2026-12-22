@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { pointerOnPage } from "../lib/layerPointer";
 import { useEditorStore, makeCoverTextEdit } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
 import type { ScreenRegion } from "../lib/ocr";
@@ -26,7 +27,6 @@ export function OcrLayer({ pageIndex, getCanvas }: Props) {
   const setOcrBusy = useEditorStore((s) => s.setOcrBusy);
   const setOcrProgress = useEditorStore((s) => s.setOcrProgress);
   const addToast = useToastStore((s) => s.addToast);
-  const zoom = useEditorStore((s) => s.zoom);
 
   const layerRef = useRef<HTMLDivElement | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -38,10 +38,7 @@ export function OcrLayer({ pageIndex, getCanvas }: Props) {
   if (mode !== "ocr") return null;
 
   function pointIn(e: React.PointerEvent): { x: number; y: number } {
-    // getBoundingClientRect() reports post-CSS-transform (zoomed) pixels; divide
-    // by zoom so the region is in unscaled VIEWER_WIDTH space.
-    const bounds = layerRef.current!.getBoundingClientRect();
-    return { x: (e.clientX - bounds.left) / zoom, y: (e.clientY - bounds.top) / zoom };
+    return pointerOnPage(e, layerRef.current!, pageIndex);
   }
 
   function applyRect(next: DragRect | null) {

@@ -1,6 +1,7 @@
-import { isDocumentDirty, useEditorStore } from "../store/useEditorStore";
+import { useEditorStore } from "../store/useEditorStore";
 import { useBookmarksUiStore } from "../store/useBookmarksUiStore";
 import { askChoice } from "../store/useChoiceStore";
+import { usePreferencesStore } from "../store/usePreferencesStore";
 import { useToastStore } from "../store/useToastStore";
 import { useViewerStore } from "../store/useViewerStore";
 import { conversionErrorMessage } from "./conversionError";
@@ -9,6 +10,7 @@ import { extOf, imageFileToDataUrl, imageSize, isImageFile } from "./imageFile";
 import { placeAtPoint, placedSize, type PagePoint } from "./imagePlacement";
 import type { InsertProgress, InsertSource } from "./pageInsert";
 import { VIEWER_WIDTH } from "./pdfGeometry";
+import { openTab } from "./tabs";
 import { resolveImagePlacement, type ImagePlacement } from "./signatureZones";
 
 /** File picker filter for everything the app can open. */
@@ -59,46 +61,32 @@ function showPages(): void {
   useBookmarksUiStore.getState().showTab("pages");
 }
 
-/** Resolves true when the open document may be replaced: nothing is open, it has
- * no changes to lose, or the user says so. */
-export async function confirmReplace(): Promise<boolean> {
-  const { file } = useEditorStore.getState();
-  if (!file || !isDocumentDirty()) return true;
-  const answer = await askChoice(
-    `Replace “${file.name}”?`,
-    "Your changes to it haven’t been downloaded and will be lost.",
-    [{ id: "replace", label: "Replace", danger: true }],
-  );
-  return answer === "replace";
-}
-
-/**
- * Make `files` the open document: one file opens as is, several become one
- * document in the order given. Callers have settled that the open document may go;
- * this asks again only if it changed while the files were being read. Resolves
- * false when that fails or the user keeps the document.
- */
-async function openAsDocument(files: File[]): Promise<boolean> {
-  const { setFile, file: before, revision } = useEditorStore.getState();
-  const { addToast } = useToastStore.getState();
-  if (files.length === 1 && isPdfFile(files[0])) {
-    setFile(files[0]);
+/** Open one file in a tab of its own, converting it first if it isn't a PDF.
+ * Resolves false when it can't be read. */
+async function openOne(file: File): Promise<boolean> {
+  if (isPdfFile(file)) {
+    openTab(file);
     return true;
   }
-  const mayReplace = async () => {
-    const now = useEditorStore.getState();
-    return (now.file === before && now.revision === revision) || confirmReplace();
-  };
+  const { addToast } = useToastStore.getState();
   try {
-    if (files.length === 1) {
-      const { convertToPdf } = await import("./convertToPdf");
-      const bytes = await convertToPdf(files[0]);
-      if (!(await mayReplace())) return false;
-      const name = files[0].name.replace(/\.[^.]+$/, "") + ".pdf";
-      setFile(new File([bytes.slice()], name, { type: "application/pdf" }));
-      addToast("Converted to PDF", "success");
-      return true;
-    }
+    const { convertToPdf } = await import("./convertToPdf");
+    const bytes = await convertToPdf(file);
+    const name = file.name.replace(/\.[^.]+$/, "") + ".pdf";
+    openTab(new File([bytes.slice()], name, { type: "application/pdf" }));
+    addToast("Converted to PDF", "success");
+    return true;
+  } catch (err) {
+    addToast(conversionErrorMessage(err), "error");
+    return false;
+  }
+}
+
+/** Combine files, in order, into a new document in a tab of its own. Resolves
+ * false when one can't be read. */
+export async function combineAsNew(files: File[]): Promise<boolean> {
+  const { addToast } = useToastStore.getState();
+  try {
     const bytes = await withProgress(
       `Combining ${files.length} files…`,
       files.length,
@@ -107,11 +95,11 @@ async function openAsDocument(files: File[]): Promise<boolean> {
         return (await sourcesToDoc(files.map(toSource), onProgress)).save();
       },
     );
-    if (!(await mayReplace())) return false;
-    setFile(new File([bytes.slice()], "Combined.pdf", { type: "application/pdf" }));
     // It exists nowhere but here until it is downloaded, so it counts as changed:
-    // autosaved, and not replaced or closed without a warning.
-    useEditorStore.setState((s) => ({ revision: s.revision + 1 }));
+    // autosaved, and not closed without a warning.
+    openTab(new File([bytes.slice()], "Combined.pdf", { type: "application/pdf" }), {
+      unsaved: true,
+    });
     showPages();
     addToast(`${files.length} files combined. Drag pages to reorder them.`, "success", 5000);
     return true;
@@ -121,12 +109,35 @@ async function openAsDocument(files: File[]): Promise<boolean> {
   }
 }
 
-/** Open files the user picked to open: they become the document. */
+/** Whether several files should become one document or a tab each; null when the
+ * user backs out. Images are pages of something, so they are always joined. */
+async function howToOpen(files: File[]): Promise<"tabs" | "combine" | null> {
+  if (files.every(isImageFile)) return "combine";
+  const { openSeveral } = usePreferencesStore.getState();
+  if (openSeveral !== "ask") return openSeveral;
+  const answer = await askChoice(
+    `Open ${files.length} files`,
+    "Open each one in its own tab, or join them into one PDF in the order you chose them. Settings can remember your choice.",
+    [
+      { id: "tabs", label: "Separate tabs" },
+      { id: "combine", label: "Combine into one" },
+    ],
+  );
+  return answer as "tabs" | "combine" | null;
+}
+
+/** Open files. What is already open stays open in its own tab. */
 export async function openFiles(files: Iterable<File> | null | undefined): Promise<void> {
   // Read the list before any await: a FileList empties when its input is reset.
   const list = usableFiles(Array.from(files ?? []));
-  if (!list.length || !(await confirmReplace())) return;
-  await openAsDocument(list);
+  if (list.length < 2) {
+    if (list[0]) await openOne(list[0]);
+    return;
+  }
+  const how = await howToOpen(list);
+  if (how === "combine") await combineAsNew(list);
+  // One at a time, so the tabs come out in the order the files were given.
+  if (how === "tabs") for (const file of list) await openOne(file);
 }
 
 /** Add files as new pages at `position` in the page order (default: the end). */
@@ -160,58 +171,54 @@ export async function combineAround(before: File[], after: File[]): Promise<bool
   return created !== null;
 }
 
-/** Combine files into a new document, replacing the open one. Resolves false
- * when a file can't be read or the user decides to keep the open document. */
-export async function combineAsNew(files: File[]): Promise<boolean> {
-  return (await confirmReplace()) && openAsDocument(files);
-}
-
 /** Route files dropped on the window. `point` is where on a page they landed,
  * or null when it wasn't on one. */
 export async function dropFiles(files: Iterable<File>, point: PagePoint | null): Promise<void> {
   const list = usableFiles(Array.from(files));
   if (!list.length) return;
   const { file, selectedPageIndex, pageOrder } = useEditorStore.getState();
-  if (!file) return void (await openAsDocument(list));
+  if (!file) return openFiles(list);
 
   if (list.every(isImageFile)) {
-    if (list.length === 1) return addImages(list, point);
+    const one = list.length === 1;
     const page = pageOrder.indexOf(point?.pageIndex ?? selectedPageIndex) + 1;
+    // New pages follow the page they were dropped on, or go last.
+    const after = point ? page : pageOrder.length;
+    const where = after < pageOrder.length ? `after page ${after}` : "at the end";
     const answer = await askChoice(
-      `Add ${list.length} images`,
-      "Add each one as its own page, or place them all on the page you dropped them on.",
+      one ? `Add “${list[0].name}”` : `Add ${list.length} images`,
+      one
+        ? `Place the image on the page, where you can move and resize it, or add it as a new page ${where}.`
+        : `Place the images on the page, where you can move and resize them, or add each one as a new page ${where}.`,
       [
-        { id: "pages", label: "Add as pages" },
         { id: "place", label: page > 0 ? `Place on page ${page}` : "Place on this page" },
+        { id: "pages", label: one ? "Add as a page" : "Add as pages" },
       ],
     );
-    if (answer === "pages") return insertFiles(list);
+    if (answer === "pages") return insertFiles(list, after);
     if (answer === "place") return addImages(list, point);
     return;
   }
 
   const what = list.length === 1 ? `“${list[0].name}”` : `${list.length} files`;
   const answer = await askChoice(
-    `Add ${what} to this document?`,
-    isDocumentDirty()
-      ? `Adding puts the new pages at the end. Opening instead closes “${file.name}”, and your changes to it haven’t been downloaded.`
-      : `Adding puts the new pages at the end. Opening instead closes “${file.name}”.`,
+    `Open ${what}`,
+    `Open in a new tab, or add the pages to the end of “${file.name}”.`,
     [
-      { id: "add", label: "Add pages" },
-      { id: "open", label: "Open instead", danger: isDocumentDirty() },
+      { id: "open", label: list.length === 1 ? "New tab" : "New tabs" },
+      { id: "add", label: "Add pages here" },
     ],
   );
   if (answer === "add") return insertFiles(list);
-  if (answer === "open") await openAsDocument(list);
+  if (answer === "open") return openFiles(list);
 }
 
 /**
- * Fetch a PDF from a URL and open it as the document. Throws on network/CORS
+ * Fetch a PDF from a URL and open it in a new tab. Throws on network/CORS
  * failure, a non-OK response, or a non-PDF payload so callers can show a toast.
  * The derived filename is the URL's last path segment (fallback "document.pdf").
- * Resolves false when the user keeps the document that is already open.
  */
-export async function openPdfFromUrl(url: string): Promise<boolean> {
+export async function openPdfFromUrl(url: string): Promise<void> {
   let res: Response;
   try {
     res = await fetch(url);
@@ -230,10 +237,7 @@ export async function openPdfFromUrl(url: string): Promise<boolean> {
   const fileName = /\.pdf$/i.test(name) ? name : `${name || "document"}.pdf`;
   const bytes = await blob.arrayBuffer();
   const file = new File([bytes], fileName, { type: "application/pdf" });
-  // Asked only now that the file is in hand: a bad link shouldn't cost a question.
-  if (!(await confirmReplace())) return false;
-  useEditorStore.getState().setFile(file);
-  return true;
+  openTab(file);
 }
 
 type PlacedImage = { dataUrl: string; size: { width: number; height: number } };

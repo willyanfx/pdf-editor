@@ -11,7 +11,11 @@ export type Toast = {
   progress?: number;
   /** When true, never auto-dismiss; must be removed with dismissToast(). */
   sticky?: boolean;
+  /** One thing to do about it, such as Undo. Using it dismisses the toast. */
+  action?: ToastAction;
 };
+
+export type ToastAction = { label: string; run: () => void };
 
 /** Default auto-dismiss windows: errors linger a little longer than confirmations. */
 const DEFAULT_DURATION: Record<ToastVariant, number> = {
@@ -25,7 +29,12 @@ type ToastState = {
   /** Show a toast; returns its id. Auto-dismisses after `durationMs`
    * (variant default if omitted). Backward-compatible — all existing callers
    * continue to work unchanged. */
-  addToast: (message: string, variant: ToastVariant, durationMs?: number) => string;
+  addToast: (
+    message: string,
+    variant: ToastVariant,
+    durationMs?: number,
+    action?: ToastAction,
+  ) => string;
   /** Open a sticky toast with a 0..1 progress bar. Returns its id.
    * Does NOT start a timer — caller must call dismissToast(id) explicitly. */
   addProgressToast: (message: string, variant: ToastVariant) => string;
@@ -40,9 +49,9 @@ type ToastState = {
 export const useToastStore = create<ToastState>((set) => ({
   toasts: [],
 
-  addToast: (message, variant, durationMs) => {
+  addToast: (message, variant, durationMs, action) => {
     const id = crypto.randomUUID();
-    set((state) => ({ toasts: [{ id, message, variant }, ...state.toasts] }));
+    set((state) => ({ toasts: [{ id, message, variant, action }, ...state.toasts] }));
 
     const ms = durationMs ?? DEFAULT_DURATION[variant];
     setTimeout(() => {

@@ -4,7 +4,11 @@ import { useBookmarksUiStore } from "../store/useBookmarksUiStore";
 import { useCommentsUiStore } from "../store/useCommentsUiStore";
 import { useToastStore } from "../store/useToastStore";
 import { downloadText } from "./download";
-import { isAnnotation } from "./annotations";
+import { holding } from "./documentHold";
+import { isAnnotation, type AnnotationEdit } from "./annotations";
+import { sortComments } from "./commentList";
+import { askChoice } from "../store/useChoiceStore";
+import { viewFrame } from "./pageBox";
 import type { XfdfPageSize } from "./xfdf";
 
 /** The visible page order (falls back to natural order before it's seeded). */
@@ -20,11 +24,74 @@ export function showComments(editId?: string): void {
   useBookmarksUiStore.getState().showTab("comments");
 }
 
-/** PDF-point size of every original page of the open file (unrotated MediaBox,
- * the same space the export draws in). */
+/** Select a mark and scroll its page into view. */
+export function goToComment(edit: AnnotationEdit): void {
+  const { selectEdit, setSelectedPageIndex, scrollToPage } = useEditorStore.getState();
+  selectEdit(edit.id);
+  setSelectedPageIndex(edit.pageIndex);
+  scrollToPage?.(edit.pageIndex);
+}
+
+/** Step to the next (1) or previous (-1) comment in reading order, wrapping
+ * round. Starts from the selected comment, else from the page being viewed. */
+export function stepComment(delta: 1 | -1): void {
+  const { edits, pageOrder, selectedEditId, selectedPageIndex } = useEditorStore.getState();
+  const order = visibleOrder();
+  const all = sortComments(
+    edits.filter(isAnnotation).filter((e) => order.includes(e.pageIndex)),
+    "page",
+    pageOrder,
+  );
+  if (!all.length) {
+    if (useEditorStore.getState().file) {
+      useToastStore.getState().addToast("There are no comments in this document.", "info");
+    }
+    return;
+  }
+  const at = all.findIndex((e) => e.id === selectedEditId);
+  let next: number;
+  if (at >= 0) next = at + delta;
+  else {
+    const here = order.indexOf(selectedPageIndex);
+    const onward = all.findIndex((e) => order.indexOf(e.pageIndex) >= here);
+    // Going back from a page starts at the last comment before it.
+    next = delta === 1 ? Math.max(0, onward) : (onward < 0 ? all.length : onward) - 1;
+  }
+  goToComment(all[(next + all.length) % all.length]);
+}
+
+/**
+ * Flattening draws marks into the page, which leaves nowhere for their written
+ * notes and replies to go. Before the first download that would drop some, ask,
+ * and remember the answer as the download preference. Resolves false when the
+ * user backs out.
+ */
+export async function confirmNotesKept(): Promise<boolean> {
+  const { exportMode, exportModeChosen, setExportMode } = useCommentsUiStore.getState();
+  if (exportMode === "native" || exportModeChosen) return true;
+  const written = useEditorStore
+    .getState()
+    .edits.filter(isAnnotation)
+    .filter((e) => e.text?.trim() || e.replies?.length).length;
+  if (!written) return true;
+  const answer = await askChoice(
+    written === 1 ? "Keep your note in the PDF?" : `Keep your ${written} notes in the PDF?`,
+    "Kept notes can be read and edited in Acrobat, Preview and other PDF apps. Flattening draws the marks into the page and leaves out what you wrote. You can change this later in Settings.",
+    [
+      { id: "native", label: "Keep notes" },
+      { id: "flatten", label: "Flatten" },
+    ],
+  );
+  if (answer !== "native" && answer !== "flatten") return false;
+  setExportMode(answer);
+  return true;
+}
+
+/** Every original page of the open file as it is seen, the way the export places
+ * things on it. */
 async function readPageSizes(file: File): Promise<XfdfPageSize[]> {
   const doc = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
-  return doc.getPages().map((p) => ({ width: p.getWidth(), height: p.getHeight() }));
+  return doc.getPages().map(viewFrame);
 }
 
 /** Download every comment and markup as an .xfdf file. */
@@ -59,7 +126,7 @@ function describeSkipped(skipped: Record<string, number>): string {
 /** Read an .xfdf file and add its comments to the open document (one undo step).
  * Comments already in the document (same id) are left alone, so importing the
  * file you just exported doesn't duplicate everything. */
-export async function importCommentsXfdf(xfdfFile: File): Promise<void> {
+export const importCommentsXfdf = holding("Comments are being imported", async (xfdfFile: File) => {
   const { file } = useEditorStore.getState();
   const toast = useToastStore.getState().addToast;
   if (!file) return;
@@ -98,4 +165,4 @@ export async function importCommentsXfdf(xfdfFile: File): Promise<void> {
       "error",
     );
   }
-}
+});

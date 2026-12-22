@@ -18,6 +18,8 @@ import {
   FilePlus,
 } from "lucide-react";
 import { useEditorStore, type EditorMode } from "../store/useEditorStore";
+import { useBookmarksUiStore } from "../store/useBookmarksUiStore";
+import { isAnnotation } from "../lib/annotations";
 import { useEditorActions } from "../hooks/useEditorActions";
 import { RailButton } from "./RailButton";
 import { OcrMenu } from "./OcrMenu";
@@ -37,6 +39,19 @@ export function ToolRail({ onTogglePages, pagesActive }: Props) {
     useEditorActions();
 
   const noFile = !file;
+  const commentCount = useEditorStore((s) => s.edits.filter(isAnnotation).length);
+  const sideTab = useBookmarksUiStore((s) => s.tab);
+  const setSideTab = useBookmarksUiStore((s) => s.setTab);
+  const commentsActive = pagesActive && sideTab === "comments";
+
+  // The comments view has its own button, so this one always leads to the pages.
+  function togglePages() {
+    if (sideTab === "comments") {
+      setSideTab("pages");
+      if (pagesActive) return;
+    }
+    onTogglePages();
+  }
 
   function modeBtn(value: EditorMode, icon: ReactNode, tip: string, disabled = false) {
     return (
@@ -87,7 +102,16 @@ export function ToolRail({ onTogglePages, pagesActive }: Props) {
       {modeBtn("highlight", <Highlighter size={18} />, "Highlight (H)")}
       {modeBtn("underline", <Underline size={18} />, "Underline (U)")}
       {modeBtn("strikeout", <Strikethrough size={18} />, "Strikeout (S)")}
-      {modeBtn("comment", <MessageSquare size={18} />, "Comment (C)")}
+      {modeBtn("comment", <MessageSquare size={18} />, "Add a note (C)")}
+      <RailButton
+        icon={<MessagesSquare size={18} />}
+        tip="Comments panel"
+        active={commentsActive}
+        toggle
+        disabled={noFile}
+        badge={commentCount}
+        onClick={() => (commentsActive ? onTogglePages() : showComments())}
+      />
       {modeBtn("ink", <PenTool size={18} />, "Draw (D)")}
       {/* Line, arrow, rectangle, oval, polygon, cloud and stamps in a popover. */}
       <ShapesMenu />
@@ -99,10 +123,10 @@ export function ToolRail({ onTogglePages, pagesActive }: Props) {
       <RailButton
         icon={<Files size={18} />}
         tip="Organize pages"
-        active={pagesActive}
+        active={pagesActive && !commentsActive}
         toggle
         disabled={noFile}
-        onClick={onTogglePages}
+        onClick={togglePages}
       />
       <RailButton
         icon={<FilePlus size={18} />}
@@ -112,15 +136,6 @@ export function ToolRail({ onTogglePages, pagesActive }: Props) {
       />
       <StampsMenu />
       <RailButton icon={<FileInput size={18} />} tip="Convert file to PDF" onClick={convertFile} />
-
-      <span className="rail-spacer" />
-
-      <RailButton
-        icon={<MessagesSquare size={18} />}
-        tip="Comments panel"
-        disabled={noFile}
-        onClick={() => showComments()}
-      />
     </nav>
   );
 }

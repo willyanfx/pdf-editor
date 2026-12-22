@@ -269,9 +269,7 @@ export function PagePanel(_props: Props) {
                 onClick={(e) => {
                   e.stopPropagation();
                   if (pageOrder.length <= 1) return;
-                  if (window.confirm("Delete this page? You can undo this.")) {
-                    deletePage(origIndex);
-                  }
+                  deletePage(origIndex);
                 }}
               >
                 <Trash2 size={13} aria-hidden="true" />

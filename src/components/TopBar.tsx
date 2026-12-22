@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   FileText,
   FolderOpen,
@@ -13,41 +12,35 @@ import {
   Sun,
   Search,
   TextSearch,
+  Settings,
 } from "lucide-react";
 import { isDocumentDirty, useEditorStore } from "../store/useEditorStore";
 import { useViewerStore } from "../store/useViewerStore";
+import { useSettingsUi } from "../store/useSettingsUi";
+import { useTabStripShown } from "./TabStrip";
+import { shortcutLabel } from "../lib/shortcuts";
 import { useEditorActions } from "../hooks/useEditorActions";
 
-type DownloadState = "idle" | "exporting" | "done";
+export type DownloadState = "idle" | "exporting" | "done";
 
 type Props = {
+  downloadState: DownloadState;
+  onDownload: () => void;
   onOpenPalette: () => void;
   onFind: () => void;
 };
 
-export function TopBar({ onOpenPalette, onFind }: Props) {
+export function TopBar({ downloadState, onDownload, onOpenPalette, onFind }: Props) {
   const file = useEditorStore((s) => s.file);
   const dirty = useEditorStore((s) => isDocumentDirty(s));
+  const tabsShown = useTabStripShown();
   const theme = useViewerStore((s) => s.theme);
   const toggleTheme = useViewerStore((s) => s.toggleTheme);
-  const { pickPdf, downloadPdf, openCompressDialog, openProtectDialog } = useEditorActions();
+  const { pickPdf, openCompressDialog, openProtectDialog } = useEditorActions();
   const canUndo = useEditorStore((s) => s._past.length > 0);
   const canRedo = useEditorStore((s) => s._future.length > 0);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
-
-  const [downloadState, setDownloadState] = useState<DownloadState>("idle");
-
-  function onDownload() {
-    void downloadPdf({
-      onStart: () => setDownloadState("exporting"),
-      onSuccess: () => {
-        setDownloadState("done");
-        setTimeout(() => setDownloadState("idle"), 1500);
-      },
-      onError: () => setDownloadState("idle"),
-    });
-  }
 
   return (
     <header className="topbar">
@@ -61,7 +54,8 @@ export function TopBar({ onOpenPalette, onFind }: Props) {
           <span className="topbar-app-name">PDF Editor</span>
         </div>
 
-        {file && (
+        {/* With tabs showing, the active tab carries the name and status. */}
+        {file && !tabsShown && (
           <>
             <span className="topbar-divider" aria-hidden="true" />
             <div className="topbar-file">
@@ -82,12 +76,12 @@ export function TopBar({ onOpenPalette, onFind }: Props) {
         type="button"
         className="topbar-search"
         aria-label="Search tools and commands"
-        title="Search tools and commands (⌘K)"
+        title={`Search tools and commands (${shortcutLabel("palette")})`}
         onClick={onOpenPalette}
       >
         <Search size={15} aria-hidden="true" />
         <span className="topbar-search-label">Search tools &amp; commands</span>
-        <kbd>⌘K</kbd>
+        <kbd>{shortcutLabel("palette")}</kbd>
       </button>
 
       <div className="topbar-end">
@@ -95,7 +89,7 @@ export function TopBar({ onOpenPalette, onFind }: Props) {
           <button
             type="button"
             className="topbar-btn topbar-icon-btn"
-            title="Undo (⌘Z)"
+            title={`Undo (${shortcutLabel("undo")})`}
             aria-label="Undo"
             disabled={!file || !canUndo}
             onClick={undo}
@@ -105,7 +99,7 @@ export function TopBar({ onOpenPalette, onFind }: Props) {
           <button
             type="button"
             className="topbar-btn topbar-icon-btn"
-            title="Redo (⌘⇧Z)"
+            title={`Redo (${shortcutLabel("redo")})`}
             aria-label="Redo"
             disabled={!file || !canRedo}
             onClick={redo}
@@ -115,12 +109,21 @@ export function TopBar({ onOpenPalette, onFind }: Props) {
           <button
             type="button"
             className="topbar-btn topbar-icon-btn"
-            title="Find in document (⌘F)"
+            title={`Find in document (${shortcutLabel("find")})`}
             aria-label="Find in document"
             disabled={!file}
             onClick={onFind}
           >
             <TextSearch size={17} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="topbar-btn topbar-icon-btn"
+            title={`Settings and shortcuts (${shortcutLabel("settings")})`}
+            aria-label="Settings"
+            onClick={() => useSettingsUi.getState().open()}
+          >
+            <Settings size={17} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -143,7 +146,7 @@ export function TopBar({ onOpenPalette, onFind }: Props) {
         <button
           type="button"
           className="topbar-btn is-collapsible"
-          title="Open files"
+          title={`Open files (${shortcutLabel("open")})`}
           aria-label="Open"
           onClick={pickPdf}
         >
@@ -177,7 +180,7 @@ export function TopBar({ onOpenPalette, onFind }: Props) {
           type="button"
           className="topbar-btn topbar-download is-primary"
           data-state={downloadState}
-          title="Download edited PDF"
+          title={`Download edited PDF (${shortcutLabel("download")})`}
           disabled={!file || downloadState === "exporting"}
           onClick={onDownload}
         >

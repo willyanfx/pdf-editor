@@ -14,6 +14,7 @@ import {
   type AnnotationEdit,
   type Pt,
 } from "./annotations";
+import { fromUserSpace, toUserSpace, type ViewFrame } from "./pageBox";
 import { VIEWER_WIDTH } from "./pdfGeometry";
 import { childrenNamed, escapeXml, firstChild, parseXml, type XmlNode } from "./xml";
 
@@ -22,14 +23,16 @@ import { childrenNamed, escapeXml, firstChild, parseXml, type XmlNode } from "./
  * tools use to move annotations between copies of a document.
  *
  * Coordinates: XFDF is in PDF user space (points, origin bottom-left) with
- * 0-based page numbers; the editor is in 800px screen space (origin top-left).
- * `ctx.pageSize` supplies each page's size so we can convert at the boundary.
+ * 0-based page numbers; the editor is in 800px screen space (origin top-left) of
+ * the page as it is seen, after its own /Rotate and crop box. `ctx.pageSize`
+ * supplies each page's size and matrix so we can convert at the boundary.
  *
  * Page numbering follows what the user sees: page N in the file is the N-th
  * *visible* page (`ctx.pageOrder`), matching what a download would contain.
  */
 
-export type XfdfPageSize = { width: number; height: number };
+/** A page as it is seen, and the way into its user space (none on a plain page). */
+export type XfdfPageSize = { width: number; height: number; matrix?: ViewFrame["matrix"] };
 
 export type XfdfContext = {
   /** Original page indices in visible order. */
@@ -90,16 +93,36 @@ export function exportXfdf(edits: PdfEdit[], opts: XfdfExportOptions): string {
   return lines.join("\n");
 }
 
-type Converter = { s: number; H: number };
+/** Points per screen px, and screen → user space. */
+type Converter = { s: number; user: (p: Pt) => Pt };
 
-const px = (c: Converter, p: Pt) => `${num(p.x * c.s)},${num(c.H - p.y * c.s)}`;
+const px = (c: Converter, p: Pt) => {
+  const at = c.user(p);
+  return `${num(at.x)},${num(at.y)}`;
+};
 
 function rectAttr(c: Converter, x: number, y: number, w: number, h: number): string {
-  return [x * c.s, c.H - (y + h) * c.s, (x + w) * c.s, c.H - y * c.s].map(num).join(",");
+  const [a, b] = [c.user({ x, y }), c.user({ x: x + w, y: y + h })];
+  return [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)]
+    .map(num)
+    .join(",");
+}
+
+/** A note's rectangle. Its icon stays upright whatever the page's turn, hanging
+ * from the rectangle's upper left corner. */
+function noteRect(c: Converter, { x, y }: Pt): string {
+  const at = c.user({ x, y });
+  const side = STICKY_SIZE * c.s;
+  return [at.x, at.y - side, at.x + side, at.y].map(num).join(",");
 }
 
 function annotationToXfdf(edit: AnnotationEdit, page: number, size: XfdfPageSize): string[] {
-  const c: Converter = { s: size.width / VIEWER_WIDTH, H: size.height };
+  const s = size.width / VIEWER_WIDTH;
+  const frame = { matrix: size.matrix ?? null };
+  const c: Converter = {
+    s,
+    user: (p) => toUserSpace(frame, { x: p.x * s, y: size.height - p.y * s }),
+  };
   const base: Record<string, string | number | undefined> = {
     page,
     flags: "print",
@@ -123,12 +146,17 @@ function annotationToXfdf(edit: AnnotationEdit, page: number, size: XfdfPageSize
     case "highlight":
     case "underline":
     case "strikeout": {
-      const l = edit.x * c.s;
-      const r = (edit.x + edit.width) * c.s;
-      const t = c.H - edit.y * c.s;
-      const b = c.H - (edit.y + edit.height) * c.s;
+      const right = edit.x + edit.width;
+      const bottom = edit.y + edit.height;
       // Quad order Acrobat uses: top-left, top-right, bottom-left, bottom-right.
-      const coords = [l, t, r, t, l, b, r, b].map(num).join(",");
+      const coords = [
+        { x: edit.x, y: edit.y },
+        { x: right, y: edit.y },
+        { x: edit.x, y: bottom },
+        { x: right, y: bottom },
+      ]
+        .map((p) => px(c, p))
+        .join(",");
       lines.push(
         open(edit.type, {
           rect,
@@ -142,7 +170,7 @@ function annotationToXfdf(edit: AnnotationEdit, page: number, size: XfdfPageSize
     case "comment": {
       lines.push(
         open("text", {
-          rect: rectAttr(c, edit.x, edit.y, STICKY_SIZE, STICKY_SIZE),
+          rect: noteRect(c, edit),
           color: edit.color,
           icon: "Comment",
           open: "no",
@@ -220,7 +248,7 @@ function annotationToXfdf(edit: AnnotationEdit, page: number, size: XfdfPageSize
     lines.push(
       `<text${attrString({
         page,
-        rect: rectAttr(c, edit.x, edit.y, STICKY_SIZE, STICKY_SIZE),
+        rect: noteRect(c, edit),
         flags: "print,nozoom,norotate",
         name: `${edit.id}-status`,
         title: edit.author,
@@ -235,7 +263,7 @@ function annotationToXfdf(edit: AnnotationEdit, page: number, size: XfdfPageSize
     lines.push(
       `<text${attrString({
         page,
-        rect: rectAttr(c, edit.x, edit.y, STICKY_SIZE, STICKY_SIZE),
+        rect: noteRect(c, edit),
         flags: "print,nozoom,norotate",
         name: reply.id,
         title: reply.author,
@@ -352,8 +380,25 @@ export function importXfdf(xml: string, opts: XfdfImportOptions): XfdfImportResu
       continue;
     }
     const s = size.width / VIEWER_WIDTH;
-    const H = size.height;
-    const toScreen = ([x, y]: [number, number]): Pt => ({ x: x / s, y: (H - y) / s });
+    const frame = { matrix: size.matrix ?? null };
+    const toScreen = ([x, y]: [number, number]): Pt => {
+      const seen = fromUserSpace(frame, { x, y });
+      return { x: seen.x / s, y: (size.height - seen.y) / s };
+    };
+    /** The upright box around user-space points, given as x, y, x, y… */
+    const boxAround = (n: number[]) => {
+      const pts = Array.from({ length: n.length / 2 }, (_, i) =>
+        toScreen([n[i * 2], n[i * 2 + 1]]),
+      );
+      const x = Math.min(...pts.map((p) => p.x));
+      const y = Math.min(...pts.map((p) => p.y));
+      return {
+        x,
+        y,
+        width: Math.max(...pts.map((p) => p.x)) - x,
+        height: Math.max(...pts.map((p) => p.y)) - y,
+      };
+    };
     const meta = {
       author: node.attrs.title || undefined,
       createdAt: parsePdfDate(node.attrs.creationdate) ?? parsePdfDate(node.attrs.date),
@@ -361,17 +406,7 @@ export function importXfdf(xml: string, opts: XfdfImportOptions): XfdfImportResu
       text: noteText(node),
     };
     const rectNums = parseNumbers(node.attrs.rect);
-    const rectBox = (() => {
-      if (rectNums.length < 4) return null;
-      const [l, b, r, t] = rectNums;
-      const tl = toScreen([Math.min(l, r), Math.max(b, t)]);
-      return {
-        x: tl.x,
-        y: tl.y,
-        width: Math.abs(r - l) / s,
-        height: Math.abs(t - b) / s,
-      };
-    })();
+    const rectBox = rectNums.length < 4 ? null : boxAround(rectNums.slice(0, 4));
     const strokeWidth = (() => {
       const w = Number(node.attrs.width);
       return Number.isFinite(w) && w > 0 ? Math.max(0.5, w / s) : SHAPE_STROKE;
@@ -401,15 +436,7 @@ export function importXfdf(xml: string, opts: XfdfImportOptions): XfdfImportResu
         const coords = parseNumbers(node.attrs.coords);
         const boxes: { x: number; y: number; width: number; height: number }[] = [];
         for (let q = 0; q + 8 <= coords.length; q += 8) {
-          const xs = [coords[q], coords[q + 2], coords[q + 4], coords[q + 6]];
-          const ys = [coords[q + 1], coords[q + 3], coords[q + 5], coords[q + 7]];
-          const tl = toScreen([Math.min(...xs), Math.max(...ys)]);
-          boxes.push({
-            x: tl.x,
-            y: tl.y,
-            width: (Math.max(...xs) - Math.min(...xs)) / s,
-            height: (Math.max(...ys) - Math.min(...ys)) / s,
-          });
+          boxes.push(boxAround(coords.slice(q, q + 8)));
         }
         if (!boxes.length && rectBox) boxes.push(rectBox);
         if (!boxes.length) {
@@ -437,11 +464,14 @@ export function importXfdf(xml: string, opts: XfdfImportOptions): XfdfImportResu
           skip(kind);
           break;
         }
+        // Its upper left corner in the file is where the icon hangs (see noteRect).
+        const [l, b, r, t] = rectNums;
+        const pin = toScreen([Math.min(l, r), Math.max(b, t)]);
         const edit = mk<AnnotationEdit>(
           {
             type: "comment",
-            x: rectBox.x,
-            y: rectBox.y,
+            x: pin.x,
+            y: pin.y,
             width: STICKY_SIZE,
             height: STICKY_SIZE,
             color: color(ANNOTATION_COLOR.comment),
