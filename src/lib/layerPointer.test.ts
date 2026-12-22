@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { clientToLayerPoint, type LayerFrame } from "./layerPointer";
+import { clientToLayerPoint, unrotateDelta, type LayerFrame } from "./layerPointer";
 
 const size = { width: 800, height: 1000 };
 
@@ -70,4 +70,12 @@ test("the center maps to the center at any rotation and zoom", () => {
       size.height / 2,
     );
   }
+});
+
+test("a screen movement maps to the page's own axes, whatever way the turn is written", () => {
+  const right = { x: 60, y: 25 };
+  near(unrotateDelta(right, 0), 60, 25);
+  for (const quarter of [90, 450, -270]) near(unrotateDelta(right, quarter), 25, -60);
+  for (const half of [180, -180]) near(unrotateDelta(right, half), -60, -25);
+  for (const threeQuarter of [270, -90]) near(unrotateDelta(right, threeQuarter), -25, 60);
 });

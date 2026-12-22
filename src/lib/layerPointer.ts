@@ -28,6 +28,21 @@ export type LayerFrame = {
   zoom: number;
 };
 
+/**
+ * Turn a screen-space vector (y grows downwards) back by the page's clockwise
+ * CSS rotation, giving the same movement along the unrotated page's own axes.
+ * Zoom is left alone.
+ */
+export function unrotateDelta(
+  delta: { x: number; y: number },
+  rotation: number,
+): { x: number; y: number } {
+  const rad = (-rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return { x: delta.x * cos - delta.y * sin, y: delta.x * sin + delta.y * cos };
+}
+
 /** Map a client (viewport) point into the layer's unrotated, unzoomed space. */
 export function clientToLayerPoint(
   client: { x: number; y: number },
@@ -35,14 +50,12 @@ export function clientToLayerPoint(
 ): { x: number; y: number } {
   const { bounds, size, rotation, zoom } = frame;
   const scale = zoom > 0 ? zoom : 1;
-  const dx = (client.x - (bounds.left + bounds.width / 2)) / scale;
-  const dy = (client.y - (bounds.top + bounds.height / 2)) / scale;
-  // Undo a clockwise screen-space rotation (y grows downwards).
-  const rad = (-rotation * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  return {
-    x: dx * cos - dy * sin + size.width / 2,
-    y: dx * sin + dy * cos + size.height / 2,
-  };
+  const fromCenter = unrotateDelta(
+    {
+      x: (client.x - (bounds.left + bounds.width / 2)) / scale,
+      y: (client.y - (bounds.top + bounds.height / 2)) / scale,
+    },
+    rotation,
+  );
+  return { x: fromCenter.x + size.width / 2, y: fromCenter.y + size.height / 2 };
 }
