@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { Rnd } from "react-rnd";
 import { Trash2, ScanText, RefreshCw, GripVertical } from "lucide-react";
 import type { PdfEdit } from "../store/useEditorStore";
 import { useEditorStore, makeTextEdit, textToRuns } from "../store/useEditorStore";
@@ -8,6 +7,7 @@ import { IMAGE_ACCEPT, imageFileToDataUrl } from "../lib/imageFile";
 import { isTextEditRedacted, redactMarks } from "../lib/redactGeometry";
 import { scalePoints } from "../lib/annotations";
 import { RectanglePreview, ShapeSvg, StampPreview } from "./AnnotationShape";
+import { PageRnd } from "./PageRnd";
 import { TextFormatToolbar } from "./TextFormatToolbar";
 import { RichTextEditor } from "./RichTextEditor";
 
@@ -28,6 +28,9 @@ export function EditBox({ edit }: Props) {
   const ocrBusy = useEditorStore((s) => s.ocrBusy);
   const selected = useEditorStore((s) => s.selectedEditId === edit.id);
   const zoom = useEditorStore((s) => s.zoom);
+  const rotation = useEditorStore(
+    (s) => s.pageOps.find((o) => o.pageIndex === edit.pageIndex)?.rotation ?? 0,
+  );
   const redactPreviewSolid = useEditorStore((s) => s.redactPreviewSolid);
   // A text box touched by a redaction mark is blanked on download (only its
   // cover is kept) — flag it so the on-screen preview is honest about that.
@@ -105,12 +108,14 @@ export function EditBox({ edit }: Props) {
   }
 
   return (
-    <Rnd
+    <PageRnd
       size={{ width: edit.width, height: edit.height }}
       position={{ x: edit.x, y: edit.y }}
       // The page stage is CSS-scaled by `zoom`; tell Rnd so drag/resize deltas
       // map back to unscaled VIEWER_WIDTH coordinates.
       scale={zoom}
+      // Likewise for the page's rotation, which is a CSS transform too.
+      data-page-rotation={rotation}
       bounds="parent"
       // Don't start a drag from inside any interactive child (editor, toolbar,
       // buttons, comment body), so text selection, typing, and clicks work. The
@@ -303,6 +308,6 @@ export function EditBox({ edit }: Props) {
       <div className="drag-handle" aria-hidden="true" title="Move">
         <GripVertical size={14} />
       </div>
-    </Rnd>
+    </PageRnd>
   );
 }
