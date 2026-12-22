@@ -1,6 +1,6 @@
 import { test, expect } from "vite-plus/test";
 import { PDFDocument } from "pdf-lib";
-import { buildInsertedPdf } from "./pageInsert";
+import { buildInsertedPdf, sourcesToDoc } from "./pageInsert";
 
 /** Build a PDF whose pages each carry a distinct width so we can identify them
  * by position after a merge (page content text isn't easily read back). */
@@ -96,4 +96,24 @@ test("buildInsertedPdf: inserting 2 blank pages at position 0 prepends them", as
 
   const result = await PDFDocument.load(bytes);
   expect(result.getPageCount()).toBe(4);
+});
+
+test("sourcesToDoc keeps every form fillable, renaming fields that clash", async () => {
+  const form = async (name: string) => {
+    const doc = await PDFDocument.create();
+    const field = doc.getForm().createTextField("name");
+    field.setText(name);
+    field.addToPage(doc.addPage([600, 800]), { x: 50, y: 700, width: 200, height: 20 });
+    return new File([(await doc.save()).slice()], `${name}.pdf`, { type: "application/pdf" });
+  };
+  const joined = await sourcesToDoc([
+    { kind: "pdf", file: await form("a") },
+    { kind: "blank" },
+    { kind: "pdf", file: await form("b") },
+  ]);
+  const back = await PDFDocument.load(await joined.save());
+  expect(back.getPageCount()).toBe(3);
+  const fields = back.getForm().getFields();
+  expect(fields.map((f) => f.getName())).toEqual(["name", "name_2"]);
+  expect(back.getForm().getTextField("name_2").getText()).toBe("b");
 });

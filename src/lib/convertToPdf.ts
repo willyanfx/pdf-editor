@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { ConversionError } from "./conversionError";
-import { extOf, toEmbeddableImage } from "./imageFile";
+import { isHtmlFile } from "./fileTypes";
+import { extOf, isImageFile, toEmbeddableImage } from "./imageFile";
 
 /** Page geometry for generated (text/sheet) PDFs: US Letter with 1" margins. */
 const PAGE_W = 612;
@@ -15,10 +16,10 @@ const LINE_HEIGHT = FONT_SIZE * 1.4;
  */
 export async function convertToPdf(file: File): Promise<Uint8Array> {
   const ext = extOf(file.name);
-  if (["png", "jpg", "jpeg", "heic", "heif", "webp"].includes(ext)) return imageToPdf(file);
   if (ext === "docx") return docxToPdf(file);
   if (ext === "xlsx" || ext === "xls" || ext === "csv") return spreadsheetToPdf(file);
-  if (ext === "html" || ext === "htm") {
+  if (isImageFile(file)) return imageToPdf(file);
+  if (isHtmlFile(file)) {
     // Lazy import keeps html2canvas-pro out of every non-HTML conversion.
     const { htmlToPdf } = await import("./htmlToPdf");
     return htmlToPdf(file);

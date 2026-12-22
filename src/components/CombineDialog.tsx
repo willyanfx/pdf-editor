@@ -70,16 +70,17 @@ function CombineList() {
   }
 
   return (
-    <DialogShell title="Combine files" busy={busy}>
-      <div
-        className="combine"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          // Taken here, so the window's own drop handler leaves it alone.
-          e.preventDefault();
-          if (!busy && e.dataTransfer.files.length) add(e.dataTransfer.files);
-        }}
-      >
+    // Around the backdrop too: a drop that just misses the dialog is meant for it.
+    <div
+      className="combine"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        // Taken here, so the window's own drop handler leaves it alone.
+        e.preventDefault();
+        if (!busy && e.dataTransfer.files.length) add(e.dataTransfer.files);
+      }}
+    >
+      <DialogShell title="Combine files" busy={busy}>
         {items.length > 0 && (
           <ol className="combine-list" aria-label="Files, in order">
             {items.map((item, i) => {
@@ -151,30 +152,30 @@ function CombineList() {
           Add files, or drop them here
           <small>PDF, Word, Excel, HTML or images</small>
         </button>
-      </div>
-      <div className="sig-actions">
-        <button
-          type="button"
-          className="sig-cancel"
-          disabled={busy}
-          onClick={() => useExportToolsUi.getState().close()}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="sig-insert"
-          ref={submitRef}
-          disabled={busy || items.length < 2}
-          onClick={() => void combine()}
-        >
-          {busy
-            ? "Combining…"
-            : items.length < 2
-              ? "Combine files"
-              : `Combine ${items.length} files`}
-        </button>
-      </div>
-    </DialogShell>
+        <div className="sig-actions">
+          <button
+            type="button"
+            className="sig-cancel"
+            disabled={busy}
+            onClick={() => useExportToolsUi.getState().close()}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="sig-insert"
+            ref={submitRef}
+            disabled={busy || items.length < 2}
+            onClick={() => void combine()}
+          >
+            {busy
+              ? "Combining…"
+              : items.length < 2
+                ? "Combine files"
+                : `Combine ${items.length} files`}
+          </button>
+        </div>
+      </DialogShell>
+    </div>
   );
 }

@@ -9,9 +9,17 @@ vi.mock("./imageFile", async (original) => ({
 }));
 
 import { useChoiceStore } from "../store/useChoiceStore";
-import { useEditorStore } from "../store/useEditorStore";
+import { isDocumentDirty, useEditorStore } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
-import { addImageDataUrl, combineAround, dropFiles, openFiles } from "./openFiles";
+import {
+  addImageDataUrl,
+  addImages,
+  combineAround,
+  combineAsNew,
+  dropFiles,
+  openFiles,
+  usableFiles,
+} from "./openFiles";
 
 const store = () => useEditorStore.getState();
 const messages = () => useToastStore.getState().toasts.map((t) => t.message);
@@ -142,4 +150,58 @@ test("a signature goes into the targeted zone, scaled to fit, and the target cle
     { type: "image", pageIndex: 1, x: 300, y: 400, width: 110, height: 40 },
   ]);
   expect(store().signaturePlacement).toBeNull();
+});
+
+test("a new combination that fails says so, and one that works counts as unsaved", async () => {
+  const good = await pdf("a.pdf", [101]);
+  expect(await combineAsNew([good, new File(["junk"], "bad.pdf")])).toBe(false);
+  expect(store().file).toBeNull();
+  expect(messages().join()).toContain("bad.pdf");
+
+  expect(await combineAsNew([good, await pdf("b.pdf", [201])])).toBe(true);
+  expect(isDocumentDirty()).toBe(true);
+});
+
+test("changes made while files are being combined are not replaced without asking", async () => {
+  const mine = await pdf("mine.pdf", [100]);
+  open(mine, 1);
+  const files = [await pdf("a.pdf", [101]), await pdf("b.pdf", [201])];
+  // Edit as soon as the progress toast shows the work is under way.
+  const stop = useToastStore.subscribe(() => {
+    stop();
+    store().rotatePages([0], 90);
+  });
+  const combining = openFiles(files);
+  await answer(null);
+  await combining;
+  expect(store().file).toBe(mine);
+});
+
+test("images and pages are recognized by type when the name doesn't say", () => {
+  const files = [
+    new File([], "photo.jfif", { type: "image/jpeg" }),
+    new File([], "download", { type: "image/png" }),
+    new File([], "page", { type: "text/html" }),
+  ];
+  expect(usableFiles(files)).toEqual(files);
+  expect(messages()).toEqual([]);
+});
+
+test("many picked images all stay on the page", async () => {
+  open(await pdf("mine.pdf", [100]), 1);
+  await addImages(Array.from({ length: 30 }, (_, i) => image(`${i}.png`)));
+  const { edits } = store();
+  expect(new Set(edits.map((e) => `${e.x},${e.y}`)).size).toBe(30);
+  expect(Math.max(...edits.map((e) => e.x + e.width))).toBeLessThanOrEqual(800);
+  expect(Math.max(...edits.map((e) => e.y + e.height))).toBeLessThanOrEqual(1036);
+});
+
+test("images are not dropped silently when the document changes under them", async () => {
+  open(await pdf("mine.pdf", [100]), 1);
+  const other = await pdf("other.pdf", [100]);
+  const adding = addImages([image("one.png")]);
+  open(other, 1);
+  await adding;
+  expect(store().edits).toEqual([]);
+  expect(messages().join()).toContain("weren’t added");
 });

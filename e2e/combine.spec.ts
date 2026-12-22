@@ -77,3 +77,47 @@ test("the Combine dialog joins files in the chosen order", async ({ page }) => {
   await expect(dialog).toBeHidden();
   await expect(pageCount(page)).toContainText("of 3");
 });
+
+test("files dropped beside the Combine list are added to it", async ({ page }) => {
+  await page.goto("./");
+  await page.getByRole("button", { name: /Combine files/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Combine files" });
+  await dropImages(page, ".split-dialog .sig-header", ["a.png"]);
+  await dropImages(page, ".palette-backdrop", ["b.png"]);
+  await expect(dialog.locator(".combine-name")).toHaveText(["a.png", "b.png"]);
+  await expect(page.locator(".page-shell")).toHaveCount(0);
+});
+
+test("an automatic fit beside the panel gives the zoom back", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.goto("./");
+  await page.locator('input[type="file"]').setInputFiles(await pdf("mine.pdf", 4));
+  await expect(pageCount(page)).toContainText("of 4");
+  const shell = page.locator(".page-shell").first();
+  const width = async () => Math.round((await shell.boundingBox())!.width);
+  const saved = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem("pdf-editor:settings")!).state);
+  const panel = page.getByRole("button", { name: "Organize pages" });
+  await expect.poll(width).toBe(800);
+
+  await panel.click();
+  await expect.poll(width).toBeLessThan(800);
+  expect(await saved()).toMatchObject({ zoom: 1, zoomPreset: null });
+
+  // Two pages still don't fit once the panel closes, so they stay fitted.
+  await page.getByRole("button", { name: /two.page/i }).click();
+  await panel.click();
+  // Zoom is kept in whole percents, which can leave a fitted spread a few px wide.
+  const ROUNDING = 8;
+  const overflow = () =>
+    page.locator(".pdf-wrapper").evaluate((el) => el.scrollWidth - el.clientWidth);
+  await expect.poll(overflow).toBeLessThanOrEqual(ROUNDING);
+  await expect.poll(width).toBeLessThan(500);
+
+  // Back to one page, with the panel open and then closed.
+  await panel.click();
+  await page.getByRole("button", { name: /two.page/i }).click();
+  await expect.poll(overflow).toBeLessThanOrEqual(ROUNDING);
+  await panel.click();
+  await expect.poll(width).toBe(800);
+});

@@ -1126,6 +1126,10 @@ kbd {
 
 /* Combine files -------------------------------------------------------- */
 
+/* Only there to catch drops; the dialog and backdrop inside are fixed. */
+.combine {
+  display: contents;
+}
 .combine-list {
   max-height: min(360px, 45vh);
   margin: 0 0 8px;

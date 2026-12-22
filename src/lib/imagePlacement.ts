@@ -10,6 +10,14 @@ const MAX_SIDE = VIEWER_WIDTH / 2;
 /** How far each further image sits from the one before, so none hides another. */
 export const CASCADE = 24;
 
+/** `nth` steps on from `start`, turning back at 0 and at `max` rather than stopping
+ * there, where every further image would land on the one before. */
+function cascade(start: number, nth: number, max: number): number {
+  if (max <= 0) return 0;
+  const at = (Math.max(0, Math.min(start, max)) + nth * CASCADE) % (2 * max);
+  return at <= max ? at : 2 * max - at;
+}
+
 /** The largest size with `source`'s proportions that fits in `box`. */
 export function containSize(source: Size, box: Size): Size {
   const scale = Math.min(box.width / source.width, box.height / source.height);
@@ -25,10 +33,9 @@ export function placedSize(source: Size): Size {
 /** Where the `nth` of several images dropped at `point` goes: centred on the
  * point, stepping down-right, and kept on the page. */
 export function placeAtPoint(size: Size, point: PagePoint, nth: number): ScreenRect {
-  const clamp = (v: number, max: number) => Math.max(0, Math.min(v, Math.max(0, max)));
   return {
-    x: clamp(point.x - size.width / 2 + nth * CASCADE, VIEWER_WIDTH - size.width),
-    y: clamp(point.y - size.height / 2 + nth * CASCADE, point.pageHeight - size.height),
+    x: cascade(point.x - size.width / 2, nth, VIEWER_WIDTH - size.width),
+    y: cascade(point.y - size.height / 2, nth, point.pageHeight - size.height),
     ...size,
   };
 }

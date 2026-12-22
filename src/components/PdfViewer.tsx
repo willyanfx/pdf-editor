@@ -229,64 +229,41 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
     useEditorStore.getState().scrollToPage?.(revealPage);
   }, [currentPdf]);
 
-  // Two pages side by side overflow the stage at 100% on most screens, so entering
-  // two-page view fits the width when that happens. The zoom it replaced is kept
-  // so leaving two-page view puts it back (unless the user has changed zoom since).
-  const autoFitFrom = useRef<number | null>(null);
-  function fitWhenTwoPagesOverflow() {
+  // The stage can get too narrow for the pages at the user's zoom: two side by side
+  // overflow most screens, and the side panel takes room from a page that fitted.
+  // Fit the width then, and go back to their zoom once it is no longer needed. A zoom
+  // or fit they picked themselves stays (as does a page zoomed past the window).
+  function fitToLayout() {
     const el = scrollRef.current;
-    const state = useEditorStore.getState();
-    if (pageLayout !== "two" || !el || state.zoomPreset) return;
+    const {
+      zoom: current,
+      zoomPreset: preset,
+      zoomBeforeFit,
+      ...state
+    } = useEditorStore.getState();
+    if (!el || (preset && zoomBeforeFit === null)) return;
+    const wanted = zoomBeforeFit ?? current;
     const pad = getComputedStyle(el);
-    const inset = parseFloat(pad.paddingLeft) + parseFloat(pad.paddingRight) + 4;
-    if (contentWidth * state.zoom + inset > el.clientWidth) {
-      autoFitFrom.current = state.zoom;
-      state.setZoomPreset("fit-width");
+    const left = parseFloat(pad.paddingLeft);
+    const right = parseFloat(pad.paddingRight);
+    const width = contentWidth * wanted + 4;
+    const overflows = width + left + right > el.clientWidth;
+    // The panel's room is in the left padding; without it both sides are the same.
+    const fitsWithoutPanel = width + 2 * right <= el.clientWidth;
+    if (overflows && (pageLayout === "two" || (pagePanelOpen && fitsWithoutPanel))) {
+      if (zoomBeforeFit === null) state.autoFitWidth();
+    } else if (zoomBeforeFit !== null) {
+      state.setZoom(zoomBeforeFit);
     }
   }
-  function restoreZoomAfterAutoFit() {
-    const from = autoFitFrom.current;
-    autoFitFrom.current = null;
-    const state = useEditorStore.getState();
-    if (from !== null && state.zoomPreset === "fit-width") state.setZoom(from);
-  }
 
-  // A document opened while two-page view is the saved preference. Keyed on the
-  // document finishing its load, not on the File: page inserts and duplicates swap
-  // the File of a document that is already open, and must not re-fit.
+  // Keyed on the document finishing its load, not on the File: page inserts and
+  // duplicates swap the File of a document that is already open, and must not re-fit.
   const loaded = numPages > 0;
   useEffect(() => {
-    autoFitFrom.current = null;
-    if (loaded) fitWhenTwoPagesOverflow();
+    if (loaded) fitToLayout();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded]);
-
-  // The side panel narrows the stage. When a page that fitted no longer does, fit
-  // it to the space left, and put the zoom back when the panel closes (unless the
-  // user has changed it since). A page already zoomed past the window stays put.
-  const panelFitFrom = useRef<number | null>(null);
-  useEffect(() => {
-    const el = scrollRef.current;
-    const state = useEditorStore.getState();
-    if (!pagePanelOpen) {
-      const from = panelFitFrom.current;
-      panelFitFrom.current = null;
-      if (from !== null && state.zoomPreset === "fit-width") state.setZoom(from);
-      return;
-    }
-    if (!loaded || !el || state.zoomPreset) return;
-    const { paddingLeft, paddingRight } = getComputedStyle(el);
-    const width = contentWidth * state.zoom + 4;
-    const right = parseFloat(paddingRight);
-    if (
-      width + 2 * right <= el.clientWidth &&
-      width + right + parseFloat(paddingLeft) > el.clientWidth
-    ) {
-      panelFitFrom.current = state.zoom;
-      state.setZoomPreset("fit-width");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagePanelOpen, loaded]);
+  }, [loaded, pagePanelOpen]);
 
   // Switching between single and two-page view regroups the rows, so the same
   // scroll offset would land on a different page. Keep the selected page in view,
@@ -309,8 +286,7 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
         anchoring.current = false;
       }, 250);
     }
-    if (pageLayout === "two") fitWhenTwoPagesOverflow();
-    else restoreZoomAfterAutoFit();
+    fitToLayout();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layoutKey, rows, virtualizer]);
 

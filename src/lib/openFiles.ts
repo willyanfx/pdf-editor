@@ -6,8 +6,9 @@ import { useViewerStore } from "../store/useViewerStore";
 import { conversionErrorMessage } from "./conversionError";
 import { CONVERTIBLE_ACCEPT, isConvertible } from "./fileTypes";
 import { extOf, imageFileToDataUrl, imageSize, isImageFile } from "./imageFile";
-import { CASCADE, placeAtPoint, placedSize, type PagePoint } from "./imagePlacement";
+import { placeAtPoint, placedSize, type PagePoint } from "./imagePlacement";
 import type { InsertProgress, InsertSource } from "./pageInsert";
+import { VIEWER_WIDTH } from "./pdfGeometry";
 import { resolveImagePlacement, type ImagePlacement } from "./signatureZones";
 
 /** File picker filter for everything the app can open. */
@@ -71,23 +72,32 @@ export async function confirmReplace(): Promise<boolean> {
   return answer === "replace";
 }
 
-/** Make `files` the open document: one file opens as is, several become one
- * document in the order given. Asks nothing; see openFiles. */
-async function openAsDocument(files: File[]): Promise<void> {
-  const { setFile } = useEditorStore.getState();
+/**
+ * Make `files` the open document: one file opens as is, several become one
+ * document in the order given. Callers have settled that the open document may go;
+ * this asks again only if it changed while the files were being read. Resolves
+ * false when that fails or the user keeps the document.
+ */
+async function openAsDocument(files: File[]): Promise<boolean> {
+  const { setFile, file: before, revision } = useEditorStore.getState();
   const { addToast } = useToastStore.getState();
   if (files.length === 1 && isPdfFile(files[0])) {
     setFile(files[0]);
-    return;
+    return true;
   }
+  const mayReplace = async () => {
+    const now = useEditorStore.getState();
+    return (now.file === before && now.revision === revision) || confirmReplace();
+  };
   try {
     if (files.length === 1) {
       const { convertToPdf } = await import("./convertToPdf");
       const bytes = await convertToPdf(files[0]);
+      if (!(await mayReplace())) return false;
       const name = files[0].name.replace(/\.[^.]+$/, "") + ".pdf";
       setFile(new File([bytes.slice()], name, { type: "application/pdf" }));
       addToast("Converted to PDF", "success");
-      return;
+      return true;
     }
     const bytes = await withProgress(
       `Combining ${files.length} files…`,
@@ -97,11 +107,17 @@ async function openAsDocument(files: File[]): Promise<void> {
         return (await sourcesToDoc(files.map(toSource), onProgress)).save();
       },
     );
+    if (!(await mayReplace())) return false;
     setFile(new File([bytes.slice()], "Combined.pdf", { type: "application/pdf" }));
+    // It exists nowhere but here until it is downloaded, so it counts as changed:
+    // autosaved, and not replaced or closed without a warning.
+    useEditorStore.setState((s) => ({ revision: s.revision + 1 }));
     showPages();
     addToast(`${files.length} files combined. Drag pages to reorder them.`, "success", 5000);
+    return true;
   } catch (err) {
     addToast(conversionErrorMessage(err), "error");
+    return false;
   }
 }
 
@@ -145,11 +161,9 @@ export async function combineAround(before: File[], after: File[]): Promise<bool
 }
 
 /** Combine files into a new document, replacing the open one. Resolves false
- * when the user decides to keep it. */
+ * when a file can't be read or the user decides to keep the open document. */
 export async function combineAsNew(files: File[]): Promise<boolean> {
-  if (!(await confirmReplace())) return false;
-  await openAsDocument(files);
-  return true;
+  return (await confirmReplace()) && openAsDocument(files);
 }
 
 /** Route files dropped on the window. `point` is where on a page they landed,
@@ -158,7 +172,7 @@ export async function dropFiles(files: Iterable<File>, point: PagePoint | null):
   const list = usableFiles(Array.from(files));
   if (!list.length) return;
   const { file, selectedPageIndex, pageOrder } = useEditorStore.getState();
-  if (!file) return openAsDocument(list);
+  if (!file) return void (await openAsDocument(list));
 
   if (list.every(isImageFile)) {
     if (list.length === 1) return addImages(list, point);
@@ -188,7 +202,7 @@ export async function dropFiles(files: Iterable<File>, point: PagePoint | null):
     ],
   );
   if (answer === "add") return insertFiles(list);
-  if (answer === "open") return openAsDocument(list);
+  if (answer === "open") await openAsDocument(list);
 }
 
 /**
@@ -224,6 +238,16 @@ export async function openPdfFromUrl(url: string): Promise<boolean> {
 
 type PlacedImage = { dataUrl: string; size: { width: number; height: number } };
 
+/** A page's height in 800px screen space, read off the viewer; US Letter when the
+ * page isn't showing. */
+function shownPageHeight(pageIndex: number): number {
+  const shell =
+    typeof document === "undefined"
+      ? null
+      : document.querySelector<HTMLElement>(`.page-shell[data-page-index="${pageIndex}"]`);
+  return shell?.offsetHeight || (VIEWER_WIDTH * 11) / 8.5;
+}
+
 /** Where images go without a drop point: the targeted signature zone for the
  * first (fitted to it), otherwise near the page's top left, stepping off any
  * image already in that exact spot. */
@@ -232,16 +256,26 @@ function defaultPlacements(images: PlacedImage[]): (ImagePlacement & { pageIndex
   const taken = edits
     .filter((e) => e.type === "image" && e.pageIndex === selectedPageIndex)
     .map((e) => ({ x: e.x, y: e.y }));
+  const pageHeight = shownPageHeight(selectedPageIndex);
   return images.map(({ size }, i) => {
     if (signaturePlacement && i === 0) {
       const { pageIndex, x, y, width, height } = signaturePlacement;
       const zone = { id: "placement", kind: "signature" as const, x, y, width, height };
       return { ...resolveImagePlacement(zone, size), pageIndex };
     }
-    const placed = resolveImagePlacement(null, size);
-    while (taken.some((t) => t.x === placed.x && t.y === placed.y)) {
-      placed.x += CASCADE;
-      placed.y += CASCADE;
+    const origin = resolveImagePlacement(null, size);
+    const centre = {
+      pageIndex: selectedPageIndex,
+      x: origin.x + size.width / 2,
+      y: origin.y + size.height / 2,
+      pageHeight,
+    };
+    let placed = placeAtPoint(size, centre, 0);
+    // Each taken spot rules out at most a few steps; the limit only guards the loop.
+    for (let nth = 1; nth < 500; nth++) {
+      const { x, y } = placed;
+      if (!taken.some((t) => t.x === x && t.y === y)) break;
+      placed = placeAtPoint(size, centre, nth);
     }
     taken.push({ x: placed.x, y: placed.y });
     return { ...placed, pageIndex: selectedPageIndex };
@@ -293,8 +327,18 @@ export async function addImages(files: File[], point: PagePoint | null = null): 
       // Counted below.
     }
   }
-  // Another document may have been opened while these were being read.
-  if (useEditorStore.getState().file === target) placeImages(images, point);
+  // Pages may have been added, or another document opened, while these were being
+  // read; `point` and the selected page would then be somewhere else.
+  if (useEditorStore.getState().file === target) {
+    placeImages(images, point);
+  } else if (images.length) {
+    useToastStore
+      .getState()
+      .addToast(
+        "The document changed while the images were being read, so they weren’t added. Try again.",
+        "error",
+      );
+  }
   const failed = files.length - images.length;
   if (failed) {
     const what = files.length === 1 ? `“${files[0].name}”` : `${failed} of ${files.length} images`;

@@ -351,6 +351,9 @@ type EditorState = {
   /** When set, PdfViewer derives `zoom` from the live container size and keeps
    * it updated on resize. Any manual zoom (buttons / wheel / reset) clears it. */
   zoomPreset: ZoomPreset;
+  /** The zoom that an automatic fit-width replaced (see autoFitWidth), to go back to
+   * when the fit is no longer needed; null when the zoom is the user's own. */
+  zoomBeforeFit: number | null;
 
   /** Which OCR backend to run. "tesseract" is the default WASM engine; "florence2"
    * is the Transformers.js + WebGPU vision model that returns text with layout
@@ -545,6 +548,9 @@ type EditorState = {
   resetZoom: () => void;
   /** Toggle an auto-fit mode. Passing the active preset turns it off (→ null). */
   setZoomPreset: (preset: ZoomPreset) => void;
+  /** Fit the width because the layout needs it, not because the user asked: the zoom
+   * it replaces is remembered, and is the one saved for next time. */
+  autoFitWidth: () => void;
   setOcrEngine: (engine: OcrEngine) => void;
   setOcrModelLoad: (load: { fraction: number } | null) => void;
   setOcrBusy: (busy: boolean) => void;
@@ -614,6 +620,7 @@ const initialState = {
   mode: "select" as EditorMode,
   zoom: 1,
   zoomPreset: null as ZoomPreset,
+  zoomBeforeFit: null as number | null,
   ocrEngine: "tesseract" as OcrEngine,
   ocrModelLoad: null as { fraction: number } | null,
   ocrBusy: false,
@@ -767,6 +774,7 @@ export const useEditorStore = create<EditorState>()(
             ocrEngine: state.ocrEngine,
             zoom: state.zoom,
             zoomPreset: state.zoomPreset,
+            zoomBeforeFit: state.zoomBeforeFit,
           };
         }),
 
@@ -1107,13 +1115,26 @@ export const useEditorStore = create<EditorState>()(
       // Manual zoom controls take over from any auto-fit mode, so they clear the
       // preset. The auto-fit path (PdfViewer's ResizeObserver) writes `zoom` via
       // setState directly so it can keep the derived value live without self-cancel.
-      setZoom: (zoom) => set({ zoom: clampZoom(zoom), zoomPreset: null }),
-      zoomIn: () => set((state) => ({ zoom: clampZoom(state.zoom + ZOOM_STEP), zoomPreset: null })),
+      setZoom: (zoom) => set({ zoom: clampZoom(zoom), zoomPreset: null, zoomBeforeFit: null }),
+      zoomIn: () =>
+        set((state) => ({
+          zoom: clampZoom(state.zoom + ZOOM_STEP),
+          zoomPreset: null,
+          zoomBeforeFit: null,
+        })),
       zoomOut: () =>
-        set((state) => ({ zoom: clampZoom(state.zoom - ZOOM_STEP), zoomPreset: null })),
-      resetZoom: () => set({ zoom: 1, zoomPreset: null }),
+        set((state) => ({
+          zoom: clampZoom(state.zoom - ZOOM_STEP),
+          zoomPreset: null,
+          zoomBeforeFit: null,
+        })),
+      resetZoom: () => set({ zoom: 1, zoomPreset: null, zoomBeforeFit: null }),
       setZoomPreset: (preset) =>
-        set((state) => ({ zoomPreset: state.zoomPreset === preset ? null : preset })),
+        set((state) => ({
+          zoomPreset: state.zoomPreset === preset ? null : preset,
+          zoomBeforeFit: null,
+        })),
+      autoFitWidth: () => set((state) => ({ zoomPreset: "fit-width", zoomBeforeFit: state.zoom })),
 
       setOcrEngine: (ocrEngine) => set({ ocrEngine }),
       setOcrModelLoad: (ocrModelLoad) => set({ ocrModelLoad }),
@@ -1207,8 +1228,8 @@ export const useEditorStore = create<EditorState>()(
       // Persist only user preferences, never per-document or transient state.
       partialize: (state) => ({
         ocrEngine: state.ocrEngine,
-        zoom: state.zoom,
-        zoomPreset: state.zoomPreset,
+        zoom: state.zoomBeforeFit ?? state.zoom,
+        zoomPreset: state.zoomBeforeFit === null ? state.zoomPreset : null,
       }),
     },
   ),

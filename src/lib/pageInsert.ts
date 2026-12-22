@@ -1,8 +1,9 @@
 import { PDFDocument } from "pdf-lib";
 import { ConversionError } from "./conversionError";
 import { convertToPdf } from "./convertToPdf";
-import { buildPlannedPdf, loadPdf } from "./pageOrganize";
+import { appendPages, buildPlannedPdf, loadPdf } from "./pageOrganize";
 import { planInsert } from "./pageRemap";
+import { removeUnreachableObjects } from "./pageReorder";
 
 /** US Letter, in PDF user units, for generated blank pages. */
 const LETTER: [number, number] = [612, 792];
@@ -79,12 +80,10 @@ export async function joinSources(
   const doc = await PDFDocument.create();
   const counts: number[] = [];
   for (const source of sources) {
-    const part = await namedSourceToDoc(source);
-    const copied = await doc.copyPages(part, part.getPageIndices());
-    for (const p of copied) doc.addPage(p);
-    counts.push(copied.length);
+    counts.push(await appendPages(doc, await namedSourceToDoc(source)));
     onProgress?.(counts.length, sources.length);
   }
+  removeUnreachableObjects(doc);
   return { doc, counts };
 }
 

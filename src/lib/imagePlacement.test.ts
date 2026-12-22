@@ -29,7 +29,21 @@ test("placeAtPoint centres on the point and steps each further image", () => {
 test("placeAtPoint keeps images on the page", () => {
   const size = { width: 100, height: 60 };
   expect(placeAtPoint(size, { ...point, x: 5, y: 5 }, 0)).toMatchObject({ x: 0, y: 0 });
-  expect(placeAtPoint(size, { ...point, x: 799, y: 999 }, 9)).toMatchObject({ x: 700, y: 940 });
+  expect(placeAtPoint(size, { ...point, x: 799, y: 999 }, 0)).toMatchObject({ x: 700, y: 940 });
+});
+
+test("many images at one point all stay on the page, each in its own spot", () => {
+  const size = { width: 400, height: 300 };
+  for (const at of [point, { ...point, x: 799, y: 999 }]) {
+    const spots = Array.from({ length: 30 }, (_, i) => placeAtPoint(size, at, i));
+    expect(new Set(spots.map((s) => `${s.x},${s.y}`)).size).toBe(30);
+    for (const s of spots) {
+      expect(s.x).toBeGreaterThanOrEqual(0);
+      expect(s.x).toBeLessThanOrEqual(400);
+      expect(s.y).toBeGreaterThanOrEqual(0);
+      expect(s.y).toBeLessThanOrEqual(700);
+    }
+  }
 });
 
 test("pointOnPage undoes zoom and the page's preview rotation", () => {
