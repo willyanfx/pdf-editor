@@ -147,3 +147,47 @@ test("Settings lists the shortcuts, and keys typed there don't reach the page", 
   await expect(settings).toHaveCount(0);
   await expect(tab(page, "viewer.pdf")).toHaveAttribute("aria-selected", "true");
 });
+
+async function runCommand(page: Page, name: string) {
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByPlaceholder("Type a command…").fill(name);
+  await page.getByRole("option", { name }).first().click();
+}
+
+test("redaction matches from one document are never offered in another", async ({ page }) => {
+  await openBoth(page);
+  await runCommand(page, "Search & redact");
+  const dialog = page.getByRole("dialog", { name: "Search and redact" });
+  await dialog.getByLabel("Text to find").fill("Word");
+  await dialog.getByRole("button", { name: "Find" }).click();
+  await expect(dialog.locator(".redact-result")).toHaveCount(6);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  await tab(page, "features.pdf").click();
+  await expect(page.locator(".bottombar")).toContainText("of 3");
+  await runCommand(page, "Search & redact");
+  await expect(dialog.locator(".redact-result")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /^Mark selected/ })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  // Its own document still has them.
+  await tab(page, "viewer.pdf").click();
+  await runCommand(page, "Search & redact");
+  await expect(dialog.locator(".redact-result")).toHaveCount(6);
+});
+
+test("a PDF/A export keeps its document on screen until it is done", async ({ page }) => {
+  await openBoth(page);
+  await runCommand(page, "Export as PDF/A");
+  const download = page.waitForEvent("download");
+  // Read in the same tick as the click, before the export can finish.
+  const reason = await page.evaluate(async () => {
+    const url = "/pdf-editor/src/lib/documentHold.ts";
+    const { holdReason } = await import(/* @vite-ignore */ url);
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
+    buttons.find((b) => b.textContent === "Export PDF/A")!.click();
+    return holdReason();
+  });
+  expect(reason).toBe("The PDF is being exported");
+  expect((await download).suggestedFilename()).toBe("viewer.pdfa.pdf");
+});

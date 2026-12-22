@@ -95,7 +95,7 @@ async function readPageSizes(file: File): Promise<XfdfPageSize[]> {
 }
 
 /** Download every comment and markup as an .xfdf file. */
-export async function exportCommentsXfdf(): Promise<void> {
+export const exportCommentsXfdf = holding("Comments are being exported", async () => {
   const { file, edits } = useEditorStore.getState();
   const toast = useToastStore.getState().addToast;
   if (!file) return;
@@ -115,7 +115,7 @@ export async function exportCommentsXfdf(): Promise<void> {
   } catch {
     toast("Could not export the comments.", "error");
   }
-}
+});
 
 /** Plain-English summary of what an import skipped. */
 function describeSkipped(skipped: Record<string, number>): string {

@@ -10,6 +10,7 @@ import {
 import type { PdfEdit } from "../store/useEditorStore";
 import { useEditorStore, makeTextEdit, textToRuns } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
+import { holding } from "../lib/documentHold";
 import { IMAGE_ACCEPT, imageFileToDataUrl } from "../lib/imageFile";
 import { isTextEditRedacted, redactMarks } from "../lib/redactGeometry";
 import { isAnnotation, scalePoints } from "../lib/annotations";
@@ -69,7 +70,7 @@ export function EditBox({ edit }: Props) {
     input.type = "file";
     input.accept = IMAGE_ACCEPT;
     input.style.display = "none";
-    input.onchange = async () => {
+    input.onchange = holding("An image is being added", async () => {
       const picked = input.files?.[0];
       input.remove();
       if (!picked) return;
@@ -79,13 +80,13 @@ export function EditBox({ edit }: Props) {
       } catch {
         addToast("Could not decode that image.", "error");
       }
-    };
+    });
     // Safari/mobile block .click() on a detached input; mount it briefly.
     document.body.appendChild(input);
     input.click();
   }
 
-  async function ocrImage() {
+  const ocrImage = holding("Text is being extracted", async () => {
     if (edit.type !== "image") return;
     setOcrBusy(true);
     setOcrProgress(0);
@@ -119,7 +120,7 @@ export function EditBox({ edit }: Props) {
       setOcrBusy(false);
       setOcrProgress(0);
     }
-  }
+  });
 
   return (
     <PageRnd

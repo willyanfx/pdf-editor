@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { useChoiceStore } from "../store/useChoiceStore";
 import { useCommentsUiStore } from "../store/useCommentsUiStore";
 import { useEditorStore, type PdfEdit } from "../store/useEditorStore";
-import { confirmNotesKept, stepComment } from "./commentActions";
+import { confirmNotesKept, exportCommentsXfdf, stepComment } from "./commentActions";
+import { holdReason } from "./documentHold";
 
 const store = () => useEditorStore.getState();
 const note = (id: string, pageIndex: number, y: number, text = "") =>
@@ -70,4 +71,12 @@ test("backing out stops the download, and marks without words never ask", async 
   useChoiceStore.getState().pending!.resolve(null);
   expect(await asked).toBe(false);
   expect(useCommentsUiStore.getState().exportModeChosen).toBe(false);
+});
+
+test("tabs can't change while comments are being written to a file", async () => {
+  store().addEdits([note("a", 0, 5)]);
+  const exporting = exportCommentsXfdf();
+  expect(holdReason()).toBe("Comments are being exported");
+  await exporting;
+  expect(holdReason()).toBeNull();
 });

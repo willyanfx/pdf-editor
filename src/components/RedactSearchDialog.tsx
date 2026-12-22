@@ -15,7 +15,8 @@ import {
  * Search & redact: literal text (case-insensitive, optional whole-word) plus
  * built-in patterns, across every page. Each hit is listed with its page and a
  * snippet; "Mark selected" adds one redaction mark per selected hit (one undo
- * step). The document's text is extracted once per file and cached.
+ * step). The document's text is extracted once per file and cached. Results
+ * belong to the file they were found in and are never shown over another.
  */
 export function RedactSearchDialog() {
   const open = useEditorStore((s) => s.redactSearchOpen);
@@ -28,7 +29,8 @@ export function RedactSearchDialog() {
   const [literal, setLiteral] = useState("");
   const [wholeWord, setWholeWord] = useState(false);
   const [patterns, setPatterns] = useState<Set<PatternId>>(() => new Set());
-  const [matches, setMatches] = useState<RedactionMatch[] | null>(null);
+  const [found, setFound] = useState<{ file: File; matches: RedactionMatch[] } | null>(null);
+  const matches = found && found.file === file ? found.matches : null;
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const cacheRef = useRef<{ file: File; blocks: Map<number, ScreenTextItem[]> } | null>(null);
@@ -49,14 +51,16 @@ export function RedactSearchDialog() {
         blocks = await extractDocumentText(file);
         cacheRef.current = { file, blocks };
       }
-      const found = findRedactionMatches(
+      // Another tab may have come up meanwhile; its edits aren't this file's.
+      if (useEditorStore.getState().file !== file) return;
+      const hits = findRedactionMatches(
         blocks,
         useEditorStore.getState().edits,
         { literal, wholeWord, patterns: [...patterns] },
         pageOrder,
       );
-      setMatches(found);
-      setSelected(new Set(found.map((m) => m.id)));
+      setFound({ file, matches: hits });
+      setSelected(new Set(hits.map((m) => m.id)));
     } catch {
       addToast("Could not search this document.", "error");
     } finally {

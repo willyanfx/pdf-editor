@@ -1150,6 +1150,6 @@ export function useEditorActions() {
     exportPrintLayout: holding(EXPORTING, exportPrintLayout),
     runAccessibilityCheck: holding("Accessibility is being checked", runAccessibilityCheck),
     downloadAccessibleCopy: holding(EXPORTING, downloadAccessibleCopy),
-    exportPdfA,
+    exportPdfA: holding(EXPORTING, exportPdfA),
   };
 }
