@@ -13,7 +13,8 @@ vi.mock("./htmlToPdf", () => ({
 
 import { heicTo } from "heic-to";
 import { htmlToPdf } from "./htmlToPdf";
-import { isConvertible, convertToPdf, CONVERTIBLE_ACCEPT } from "./convertToPdf";
+import { convertToPdf } from "./convertToPdf";
+import { isConvertible, CONVERTIBLE_ACCEPT } from "./fileTypes";
 
 // ---------------------------------------------------------------------------
 // Helpers

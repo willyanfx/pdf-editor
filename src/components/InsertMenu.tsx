@@ -2,20 +2,9 @@ import { useEffect, useRef } from "react";
 import { FilePlus2, ImagePlus, FileText, FileCode, Plus } from "lucide-react";
 import { useEditorStore } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
-import { CONVERTIBLE_ACCEPT } from "../lib/convertToPdf";
-import type { InsertSource } from "../lib/pageInsert";
-
-/** Open a transient file picker; resolve with the chosen file(s). */
-function pickFiles(accept: string, multiple = false): Promise<File[]> {
-  return new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = accept;
-    input.multiple = multiple;
-    input.onchange = () => resolve(input.files ? Array.from(input.files) : []);
-    input.click();
-  });
-}
+import { IMAGE_ACCEPT } from "../lib/imageFile";
+import { insertFiles } from "../lib/openFiles";
+import { pickFiles } from "../lib/pickFiles";
 
 type Props = {
   /** 0-based insertion slot in pageOrder (0 = before first, pageOrder.length = after last). */
@@ -25,7 +14,7 @@ type Props = {
 
 /**
  * Small popover menu rendered near an insert gap in the PagePanel.
- * Presents four insert options and delegates to the store's insertPages action.
+ * Each option adds its pages at `position`.
  */
 export function InsertMenu({ position, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -60,49 +49,22 @@ export function InsertMenu({ position, onClose }: Props) {
     first?.focus();
   }, []);
 
-  async function insert(sources: InsertSource[]) {
-    onClose();
-    const store = useEditorStore.getState();
-    if (!store.insertPages) return; // guard against parallel build not yet merged
-    const toast = useToastStore.getState();
-    try {
-      await store.insertPages(sources, position);
-      toast.addToast("Pages inserted", "success");
-    } catch {
-      toast.addToast("Could not insert pages.", "error");
-    }
-  }
-
-  function pickPdfs() {
-    void pickFiles("application/pdf", true).then((files) => {
-      if (!files.length) return;
-      void insert(files.map((file) => ({ kind: "pdf" as const, file })));
-    });
-  }
-
-  function pickImages() {
-    void pickFiles("image/png,image/jpeg,image/heic,image/heif,.heic,.heif", true).then((files) => {
-      if (!files.length) return;
-      void insert(files.map((file) => ({ kind: "convert" as const, file })));
-    });
-  }
-
-  function pickOffice() {
-    void pickFiles(CONVERTIBLE_ACCEPT, true).then((files) => {
-      if (!files.length) return;
-      void insert(files.map((file) => ({ kind: "convert" as const, file })));
-    });
-  }
-
-  function pickHtml() {
-    void pickFiles(".html,.htm,text/html", true).then((files) => {
-      if (!files.length) return;
-      void insert(files.map((file) => ({ kind: "convert" as const, file })));
+  /** Pick files of one kind and add them as pages in this gap. */
+  function pick(accept: string) {
+    void pickFiles(accept, true).then((files) => {
+      onClose();
+      if (files.length) void insertFiles(files, position);
     });
   }
 
   function insertBlank() {
-    void insert([{ kind: "blank", size: "letter" }]);
+    onClose();
+    void useEditorStore
+      .getState()
+      .insertPages([{ kind: "blank", size: "letter" }], position)
+      .then((created) => {
+        if (created) useToastStore.getState().addToast("Blank page added", "success");
+      });
   }
 
   return (
@@ -129,19 +91,39 @@ export function InsertMenu({ position, onClose }: Props) {
         }
       }}
     >
-      <button type="button" role="menuitem" className="insert-menu-item" onClick={pickPdfs}>
+      <button
+        type="button"
+        role="menuitem"
+        className="insert-menu-item"
+        onClick={() => pick("application/pdf,.pdf")}
+      >
         <FilePlus2 size={14} aria-hidden="true" />
         PDF…
       </button>
-      <button type="button" role="menuitem" className="insert-menu-item" onClick={pickImages}>
+      <button
+        type="button"
+        role="menuitem"
+        className="insert-menu-item"
+        onClick={() => pick(IMAGE_ACCEPT)}
+      >
         <ImagePlus size={14} aria-hidden="true" />
         Image…
       </button>
-      <button type="button" role="menuitem" className="insert-menu-item" onClick={pickOffice}>
+      <button
+        type="button"
+        role="menuitem"
+        className="insert-menu-item"
+        onClick={() => pick(".docx,.xlsx,.xls,.csv")}
+      >
         <FileText size={14} aria-hidden="true" />
         Word / Excel…
       </button>
-      <button type="button" role="menuitem" className="insert-menu-item" onClick={pickHtml}>
+      <button
+        type="button"
+        role="menuitem"
+        className="insert-menu-item"
+        onClick={() => pick(".html,.htm,text/html")}
+      >
         <FileCode size={14} aria-hidden="true" />
         HTML…
       </button>

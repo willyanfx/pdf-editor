@@ -134,7 +134,7 @@ export function CommandPalette({ onClose }: Props) {
       {
         id: "open",
         group: "File",
-        label: "Open PDF",
+        label: "Open files…",
         icon: <FilePlus2 size={16} />,
         run: () => runAndClose(actions.pickPdf),
       },
@@ -148,16 +148,16 @@ export function CommandPalette({ onClose }: Props) {
       {
         id: "convert",
         group: "File",
-        label: "Convert file to PDF…",
+        label: "Convert files to PDF…",
         icon: <FileInput size={16} />,
         run: () => runAndClose(actions.convertFile),
       },
       {
         id: "merge",
         group: "File",
-        label: "Merge PDFs…",
+        label: "Combine / merge files…",
         icon: <Combine size={16} />,
-        run: () => runAndClose(actions.mergePdfs),
+        run: () => runAndClose(actions.openCombine),
       },
       {
         id: "split",
@@ -388,7 +388,7 @@ export function CommandPalette({ onClose }: Props) {
       {
         id: "page-add",
         group: "Pages",
-        label: "Add / combine pages…",
+        label: "Add pages from files…",
         icon: <FilePlus size={16} />,
         disabled: noFile,
         run: () => runAndClose(actions.addPages),

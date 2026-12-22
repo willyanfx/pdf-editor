@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { OcrEngine } from "../lib/vlmOcr/types";
-import type { InsertSource } from "../lib/pageInsert";
+import type { InsertProgress, InsertSource } from "../lib/pageInsert";
 import {
   insertBookmark,
   moveBookmark as moveBookmarkInTree,
@@ -18,6 +18,7 @@ import {
   planDuplicate,
   planInsert,
   planReplace,
+  planSurround,
   remapPageState,
   removePagesFromState,
   type PagePlan,
@@ -564,7 +565,18 @@ type EditorState = {
    * which causes PdfViewer's <Document> to reload with the updated bytes. Undo-able
    * via the normal history stack. No-ops if no file is open.
    */
-  insertPages: (sources: InsertSource[], position: number) => Promise<void>;
+  insertPages: (
+    sources: InsertSource[],
+    position: number,
+    onProgress?: InsertProgress,
+  ) => Promise<number[] | null>;
+  /** Add pages ahead of and behind the open document as one undo step, keeping
+   * its edits. Resolves like insertPages. */
+  surroundPages: (
+    before: InsertSource[],
+    after: InsertSource[],
+    onProgress?: InsertProgress,
+  ) => Promise<number[] | null>;
   /** Rotate several pages by `delta` degrees as one undo step. */
   rotatePages: (pageIndices: number[], delta: number) => void;
   /** Remove several pages (and their edits/transforms) as one undo step. Refuses
@@ -1121,13 +1133,30 @@ export const useEditorStore = create<EditorState>()(
 
       setPendingFocus: (pendingFocus) => set({ pendingFocus }),
 
-      insertPages: async (sources, position) => {
+      insertPages: async (sources, position, onProgress) => {
         const plan = await rewritePages(
           (baseCount, order, extraCount) => planInsert(baseCount, order, position, extraCount),
-          async () => (await import("../lib/pageInsert")).sourcesToDoc(sources),
+          async () => (await import("../lib/pageInsert")).sourcesToDoc(sources, onProgress),
         );
-        const first = plan?.layout.findIndex((e) => e.kind === "new") ?? -1;
-        if (first >= 0) set({ selectedPageIndex: first });
+        if (!plan) return null;
+        const created = createdPages(plan);
+        if (created.length) set({ selectedPageIndex: created[0] });
+        return created;
+      },
+
+      surroundPages: async (before, after, onProgress) => {
+        let ahead = 0;
+        const plan = await rewritePages(
+          (baseCount, order, extraCount) =>
+            planSurround(baseCount, order, ahead, extraCount - ahead),
+          async () => {
+            const { joinSources } = await import("../lib/pageInsert");
+            const { doc, counts } = await joinSources([...before, ...after], onProgress);
+            ahead = counts.slice(0, before.length).reduce((sum, n) => sum + n, 0);
+            return doc;
+          },
+        );
+        return plan && createdPages(plan);
       },
 
       rotatePages: (pageIndices, delta) =>

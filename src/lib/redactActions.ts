@@ -1,7 +1,7 @@
 /**
  * Glue between the download paths in useEditorActions and the redaction
  * pipeline: the one-time confirmation gate and the "redacted source" helper
- * for the paths that read the original file directly (split, merge, CSV).
+ * for the paths that read the original file directly (split, CSV).
  */
 import { useEditorStore, type PdfEdit } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
@@ -30,7 +30,7 @@ export function confirmRedactions(): Promise<boolean> {
 }
 
 /**
- * The document that split / merge / CSV export should read. Those paths have
+ * The document that split / CSV export should read. Those paths have
  * always worked from the original file (no overlay edits, original page order),
  * so with no marks that's what they get; with marks they get the original with
  * ONLY its redactions applied, so nothing marked can leak through them.

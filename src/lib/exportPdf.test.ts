@@ -1,7 +1,15 @@
 import { expect, test, vi } from "vite-plus/test";
-import { PDFDocument, StandardFonts, type PDFFont } from "pdf-lib";
+import {
+  PDFArray,
+  PDFDocument,
+  PDFRawStream,
+  StandardFonts,
+  decodePDFRawStream,
+  type PDFFont,
+} from "pdf-lib";
 import { mapScreenRectToPdf } from "./pdfGeometry";
-import { wrapRuns } from "./exportPdf";
+import { exportEditedPdf, wrapRuns } from "./exportPdf";
+import { encodePng } from "./pngEncode";
 import type { FontFamily, TextEdit, TextRun } from "../store/useEditorStore";
 import * as fonts from "./fonts";
 
@@ -169,4 +177,43 @@ test("fetchFontTtf is called with the correct URL for a Google Font (mocked)", a
   );
 
   fetchSpy.mockRestore();
+});
+
+test("an image is fitted into its box on export, not stretched", async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([800, 1000]); // 1 screen px = 1 pt
+  const file = new File([(await doc.save()).slice()], "a.pdf", { type: "application/pdf" });
+  const square = await encodePng({
+    rgba: new Uint8ClampedArray(2 * 2 * 4).fill(255),
+    width: 2,
+    height: 2,
+    hasAlpha: false,
+  });
+  const dataUrl = `data:image/png;base64,${Buffer.from(square).toString("base64")}`;
+
+  const bytes = await exportEditedPdf(file, [
+    {
+      id: "i",
+      type: "image",
+      pageIndex: 0,
+      x: 100,
+      y: 100,
+      width: 220,
+      height: 120,
+      dataUrl,
+      origin: "added",
+    },
+  ]);
+
+  const out = await PDFDocument.load(bytes);
+  const contents = out.getPage(0).node.Contents();
+  const streams = contents instanceof PDFArray ? contents.asArray() : [contents];
+  const text = streams
+    .map((s) => out.context.lookup(s))
+    .map((s) => (s instanceof PDFRawStream ? decodePDFRawStream(s).decode() : new Uint8Array()))
+    .map((b) => new TextDecoder().decode(b))
+    .join("\n");
+  // A 120pt square, centred in the 220x120 box.
+  expect(text).toContain("120 0 0 120 0 0 cm");
+  expect(text).toContain("1 0 0 1 150 780 cm");
 });

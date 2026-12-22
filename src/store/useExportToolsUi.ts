@@ -6,10 +6,11 @@ export type ExportToolsDialog =
   | "sanitize"
   | "printLayout"
   | "accessibility"
-  | "pdfa";
+  | "pdfa"
+  | "combine";
 
 /**
- * Which of the image-export / sanitize dialogs is open. Pure UI state, kept out
+ * Which of the tool dialogs (image export, sanitize, combine…) is open. Pure UI state, kept out
  * of useEditorStore so it is never snapshotted into undo history or autosave.
  */
 type ExportToolsUiState = {

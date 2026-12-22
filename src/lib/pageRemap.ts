@@ -92,6 +92,32 @@ export function planInsert(
   return { layout, pageOrder: order };
 }
 
+/**
+ * Put `before` pages of the extra document ahead of every page and the `after`
+ * pages that follow them behind, leaving the pages in between as they are.
+ */
+export function planSurround(
+  baseCount: number,
+  pageOrder: number[],
+  before: number,
+  after: number,
+): PagePlan {
+  const layout: LayoutEntry[] = [
+    ...range(0, before).map((index) => ({ kind: "new" as const, index })),
+    ...range(0, baseCount).map((index) => ({ kind: "base" as const, index })),
+    ...range(before, before + after).map((index) => ({ kind: "new" as const, index })),
+  ];
+  const end = before + baseCount;
+  return {
+    layout,
+    pageOrder: [
+      ...range(0, before),
+      ...pageOrder.map((i) => i + before),
+      ...range(end, end + after),
+    ],
+  };
+}
+
 /** Put a real copy of each selected (visible) page right after it. */
 export function planDuplicate(
   baseCount: number,

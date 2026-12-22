@@ -106,7 +106,7 @@ export function ToolRail({ onTogglePages, pagesActive }: Props) {
       />
       <RailButton
         icon={<FilePlus size={18} />}
-        tip="Add / combine pages…"
+        tip="Add pages from files…"
         disabled={noFile}
         onClick={addPages}
       />

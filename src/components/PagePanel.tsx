@@ -2,10 +2,8 @@ import { useState } from "react";
 import { Thumbnail } from "react-pdf";
 import { Trash2, GripVertical, Plus } from "lucide-react";
 import { useEditorStore } from "../store/useEditorStore";
-import { useToastStore } from "../store/useToastStore";
 import { useViewerStore } from "../store/useViewerStore";
-import { isConvertible } from "../lib/convertToPdf";
-import type { InsertSource } from "../lib/pageInsert";
+import { insertFiles } from "../lib/openFiles";
 import { InsertMenu } from "./InsertMenu";
 import { PageSelectionBar } from "./PageSelectionBar";
 import { usePageSelectionStore } from "../store/usePageSelectionStore";
@@ -141,31 +139,12 @@ export function PagePanel(_props: Props) {
     return Array.from(e.dataTransfer.types).includes("Files");
   }
 
-  /** Build InsertSource[] from a DataTransfer, routing by file type. */
-  function sourcesFromTransfer(dt: DataTransfer): InsertSource[] {
-    return Array.from(dt.files)
-      .filter((f) => f.type === "application/pdf" || isConvertible(f))
-      .map((file) =>
-        file.type === "application/pdf"
-          ? ({ kind: "pdf", file } as InsertSource)
-          : ({ kind: "convert", file } as InsertSource),
-      );
-  }
-
-  /** Persist a file drop at the given gap position. */
-  async function dropFilesAtGap(e: React.DragEvent, gap: number) {
+  /** Add dropped files as pages at `gap`. preventDefault also tells the window's
+   * own drop handler (App.tsx) that this drop is taken. */
+  function dropFilesAtGap(e: React.DragEvent, gap: number) {
     e.preventDefault();
     setFileDragGap(null);
-    const sources = sourcesFromTransfer(e.dataTransfer);
-    if (!sources.length) return;
-    const store = useEditorStore.getState();
-    if (!store.insertPages) return;
-    try {
-      await store.insertPages(sources, gap);
-      useToastStore.getState().addToast("Pages inserted", "success");
-    } catch {
-      useToastStore.getState().addToast("Could not insert pages.", "error");
-    }
+    void insertFiles(e.dataTransfer.files, gap);
   }
 
   // ── Gap control rendering ────────────────────────────────────────────────
@@ -173,7 +152,7 @@ export function PagePanel(_props: Props) {
   /** A thin clickable gap between (or at the ends of) thumbnails.
    * Shows a "+ Add here" pill on hover / keyboard focus; also accepts desktop-
    * file drops to insert at that position. */
-  function InsertGap({ gapIndex }: { gapIndex: number }) {
+  function insertGap(gapIndex: number) {
     const isMenuOpen = activeInsertGap === gapIndex;
     const isFileDragging = fileDragGap === gapIndex;
 
@@ -185,15 +164,9 @@ export function PagePanel(_props: Props) {
           e.preventDefault();
           setFileDragGap(gapIndex);
         }}
-        onDragLeave={(e) => {
-          // Only clear if leaving the gap element itself (not entering a child).
-          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-            setFileDragGap(null);
-          }
-        }}
         onDrop={(e) => {
           if (!isFileDrag(e)) return;
-          void dropFilesAtGap(e, gapIndex);
+          dropFilesAtGap(e, gapIndex);
         }}
       >
         <button
@@ -217,12 +190,29 @@ export function PagePanel(_props: Props) {
   }
 
   return (
-    <aside className="page-panel" aria-label="Pages" onKeyDown={onPanelKeyDown}>
+    <aside
+      className="page-panel"
+      aria-label="Pages"
+      onKeyDown={onPanelKeyDown}
+      // Files over the rest of the panel (below the last page) go at the end. Rows
+      // and gaps mark the drags they take with preventDefault.
+      onDragOver={(e) => {
+        if (!isFileDrag(e) || e.defaultPrevented) return;
+        e.preventDefault();
+        setFileDragGap(pageOrder.length);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setFileDragGap(null);
+      }}
+      onDrop={(e) => {
+        if (isFileDrag(e) && !e.defaultPrevented) dropFilesAtGap(e, pageOrder.length);
+      }}
+    >
       <div className="page-panel-title">Pages</div>
       <PageSelectionBar />
       <div className="page-panel-list">
         {/* Gap before the very first page. */}
-        <InsertGap gapIndex={0} />
+        {insertGap(0)}
 
         {pageOrder.map((origIndex, pos) => (
           // role=button (not <button>) so the delete control can legally nest.
@@ -244,14 +234,16 @@ export function PagePanel(_props: Props) {
               onDragStart={() => setDragPos(pos)}
               onDragEnd={endDrag}
               onDragOver={(e) => {
-                // Internal page-reorder drag — don't interfere with file drags.
-                if (isFileDrag(e)) return;
                 e.preventDefault();
+                if (isFileDrag(e)) {
+                  setFileDragGap(gapForPointer(e, pos));
+                  return;
+                }
                 if (dragPos !== null) setDropGap(gapForPointer(e, pos));
               }}
               onDrop={(e) => {
-                if (isFileDrag(e)) return;
-                onDrop();
+                if (isFileDrag(e)) dropFilesAtGap(e, gapForPointer(e, pos));
+                else onDrop();
               }}
               onClick={(e) => {
                 const toggle = e.metaKey || e.ctrlKey;
@@ -277,7 +269,7 @@ export function PagePanel(_props: Props) {
                 onClick={(e) => {
                   e.stopPropagation();
                   if (pageOrder.length <= 1) return;
-                  if (window.confirm("Delete this page? This can't be undone.")) {
+                  if (window.confirm("Delete this page? You can undo this.")) {
                     deletePage(origIndex);
                   }
                 }}
@@ -287,7 +279,7 @@ export function PagePanel(_props: Props) {
             </div>
 
             {/* Gap after each thumbnail. */}
-            <InsertGap gapIndex={pos + 1} />
+            {insertGap(pos + 1)}
           </div>
         ))}
       </div>

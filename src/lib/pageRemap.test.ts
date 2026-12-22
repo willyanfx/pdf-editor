@@ -9,6 +9,7 @@ import {
   planDuplicate,
   planInsert,
   planReplace,
+  planSurround,
   remapPageState,
   removePagesFromState,
   type PageIndexedState,
@@ -275,4 +276,18 @@ describe("page ranges", () => {
     expect(formatPageRanges([4])).toBe("4");
     expect(formatPageRanges([])).toBe("");
   });
+});
+
+test("planSurround puts pages on both sides and keeps deleted pages out of view", () => {
+  // Three base pages, shown as 2 then 0 (page 1 was deleted).
+  const plan = planSurround(3, [2, 0], 2, 1);
+  expect(plan.layout.map((e) => `${e.kind}${e.index}`)).toEqual([
+    "new0",
+    "new1",
+    "base0",
+    "base1",
+    "base2",
+    "new2",
+  ]);
+  expect(plan.pageOrder).toEqual([0, 1, 4, 2, 5]);
 });

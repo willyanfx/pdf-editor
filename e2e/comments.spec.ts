@@ -91,7 +91,7 @@ test("every shape tool draws a mark that shows up in the panel", async ({ page }
   await page.mouse.dblclick(...at(480, 360));
 
   await pickStamp(page, "APPROVED");
-  await page.mouse.click(...at(300, 620));
+  await page.mouse.click(...at(300, 560)); // clear of the floating view controls
 
   const rows = page.locator(".cm-row");
   await expect(rows).toHaveCount(7);
@@ -168,7 +168,7 @@ test("filters and sort narrow the list", async ({ page }) => {
   await drag(page, [300, 300], [400, 360]);
   await pickStamp(page, "DRAFT");
   const box = (await page.locator('.page-shell[data-page-index="0"]').boundingBox())!;
-  await page.mouse.click(box.x + 300 * (box.width / 800), box.y + 600 * (box.width / 800));
+  await page.mouse.click(box.x + 300 * (box.width / 800), box.y + 560 * (box.width / 800));
   await openPanel(page);
   await expect(page.locator(".cm-row")).toHaveCount(3);
 

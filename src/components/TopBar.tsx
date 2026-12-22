@@ -143,7 +143,7 @@ export function TopBar({ onOpenPalette, onFind }: Props) {
         <button
           type="button"
           className="topbar-btn is-collapsible"
-          title="Open a PDF"
+          title="Open files"
           aria-label="Open"
           onClick={pickPdf}
         >
