@@ -189,17 +189,32 @@ for (const rotation of ROTATIONS) {
     expectClose(await stored(page), { ...start, x: 0, width: 160 });
     await expectDrawnWhereStored(page, rotation, 0.5);
   });
+
+  test(`${rotation}°: resizing one way leaves an overhanging box's other size alone`, async ({
+    page,
+  }) => {
+    // Hangs over the page's bottom right corner, as a stamp placed there can.
+    const start = { x: 720, y: 1000, width: 120, height: 80 };
+    await openRotated(page, rotation, 0.5, start);
+    await centreOnScreen(page);
+    // Drag the page's top edge 20px outwards on screen, which is 40px on the page.
+    const at = await edgePoint(page, start, "top", rotation, 0.5);
+    const by = { 0: [0, -20], 90: [20, 0], 180: [0, 20], 270: [-20, 0] }[rotation]!;
+    await dragBy(page, at, { x: by[0], y: by[1] });
+    await page.mouse.up();
+    expectClose(await stored(page), { ...start, y: start.y - 40, height: start.height + 40 });
+  });
 }
 
-/** The screen position of the middle of the box's left or right edge (page axes). */
+/** The screen position of the middle of one of the box's edges (page axes). */
 async function edgePoint(
   page: Page,
   box: Box,
-  side: "left" | "right",
+  side: "left" | "right" | "top",
   rotation: number,
   zoom = 1,
 ): Promise<{ x: number; y: number }> {
-  const x = side === "left" ? box.x : box.x + box.width;
-  const spot = { x, y: box.y + box.height / 2, width: 0, height: 0 };
-  return expectedRect(page, spot, rotation, zoom);
+  const x = { left: box.x, right: box.x + box.width, top: box.x + box.width / 2 }[side];
+  const y = side === "top" ? box.y : box.y + box.height / 2;
+  return expectedRect(page, { x, y, width: 0, height: 0 }, rotation, zoom);
 }

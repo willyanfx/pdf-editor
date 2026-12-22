@@ -44,15 +44,18 @@ export class PageRnd extends Rnd {
     if (super.onResizeStart(...args) === false) return false;
     const parent = this.getParent();
     if (this.props.bounds !== "parent" || !(parent instanceof HTMLElement)) return undefined;
-    // Replace the limits Rnd took from bounding rects: each dragged edge may go
-    // as far as the page edge it faces.
+    // Replace both limits Rnd took from bounding rects: a dragged edge may go as
+    // far as the page edge it faces, and the other axis isn't limited at all. (Rnd
+    // sets both for top and left handles, which would shrink an overhanging box.)
     const { x, y } = this.originalPosition;
     const { width, height } = this.resizable.size;
+    let { maxWidth, maxHeight } = this.getMaxSizesFromProps();
     const direction = args[1].toLowerCase();
-    if (direction.includes("left")) this.setState({ maxWidth: x + width });
-    if (direction.includes("right")) this.setState({ maxWidth: parent.offsetWidth - x });
-    if (direction.includes("top")) this.setState({ maxHeight: y + height });
-    if (direction.includes("bottom")) this.setState({ maxHeight: parent.offsetHeight - y });
+    if (direction.includes("left")) maxWidth = x + width;
+    if (direction.includes("right")) maxWidth = parent.offsetWidth - x;
+    if (direction.includes("top")) maxHeight = y + height;
+    if (direction.includes("bottom")) maxHeight = parent.offsetHeight - y;
+    this.setState({ maxWidth, maxHeight });
     return undefined;
   }
 
