@@ -63,7 +63,19 @@ All three are command-palette tools (Export group) that bake the edits first, th
 
 ### Getting files in
 
-`lib/openFiles.ts` decides what happens to every dropped or picked file; components only call it. `openFiles` replaces the document (asking first when it has undownloaded changes), `dropFiles` handles window drops, `insertFiles` adds pages, and `combineAround` / `combineAsNew` serve `CombineDialog.tsx`. Questions go through `askChoice` (`useChoiceStore.ts`). A drop zone inside the window (Pages panel, Combine dialog) calls `preventDefault()` to claim a drop; `App.tsx` skips drops that are already claimed, so never use `stopPropagation` there (it leaves the drop overlay stuck). Images always go through `lib/imageFile.ts`, because pdf-lib takes only PNG/JPEG and ignores EXIF rotation. The store's `insertPages`/`surroundPages` toast their own errors and resolve to null on failure.
+`lib/openFiles.ts` decides what happens to every dropped or picked file; components only call it. `openFiles` opens each file in a new tab (several non-image files: asks tabs or combine, see `usePreferencesStore`; all images: combines them), `dropFiles` handles window drops, `insertFiles` adds pages, and `combineAround` / `combineAsNew` serve `CombineDialog.tsx`. Questions go through `askChoice` (`useChoiceStore.ts`). A drop zone inside the window (Pages panel, Combine dialog) calls `preventDefault()` to claim a drop; `App.tsx` skips drops that are already claimed, so never use `stopPropagation` there (it leaves the drop overlay stuck). Images always go through `lib/imageFile.ts`, because pdf-lib takes only PNG/JPEG and ignores EXIF rotation. The store's `insertPages`/`surroundPages` toast their own errors and resolve to null on failure.
+
+### Tabs: one document in the store, the rest parked
+
+- `lib/tabs.ts` keeps every other open document whole in memory (`captureDocument`/`showDocument` in `useEditorStore.ts`) and swaps it in with one `setState`. The rest of the app only ever sees "the document". **New editor-store state counts as part of the document** and is swapped, unless its key is listed in `NOT_DOCUMENT`.
+- Async work that writes to the document after an `await` (exports, page rewrites, imports) must run inside `holding(...)` (`lib/documentHold.ts`), or the user can switch tabs and it lands in the wrong file.
+- The same `File` comes back when its tab does, so a cache keyed by `File` can hold pdf.js objects that are already destroyed. Clear it when the document leaves the screen, as `PdfViewer.tsx` does.
+- Autosave (`lib/autosave.ts`) has one slot per tab; recovery reopens them all.
+
+### Keyboard shortcuts and settings
+
+- `lib/shortcuts.ts` is the only list of keys: `App.tsx` handles them from it, and tooltips and the Settings list are generated from it. Never hardcode a key elsewhere.
+- `SettingsDialog.tsx` (General, Appearance, Keyboard shortcuts, Troubleshooting) edits the existing preference stores; it owns no state of its own. Diagnostics and resets are in `lib/troubleshooting.ts`.
 
 ### Viewer state and layout
 
@@ -82,9 +94,19 @@ All three are command-palette tools (Export group) that bake the edits first, th
 - **Diagnostics:** a `console.warn` reports whether body text was lost or clipped.
 - **Failures:** password-protected and old `.doc` files (OLE header) fail with a specific `ConversionError` message. Any other failure falls back to the plain-text path in `convertToPdf.ts`.
 
+### Page size, crop and rotation
+
+- `lib/pageBox.ts` maps between a page as the viewer shows it (after its own `/Rotate`, crop box, 800px wide) and PDF user space. Use it for anything that changes a page's box; a `PageOp` rotation is added to the page's own `/Rotate`, never put in its place.
+- An edit's position is on the page as seen, before any `PageOp`. Anything that writes one into a file goes through `viewFrame`/`toUserSpace` in `pageBox.ts` (the bake, native annotations and XFDF all do); pdf-lib's `getWidth()`/`getHeight()` ignore `/Rotate` and the crop box. `turnedPageExport.test.ts` compares every edit type on turned and cropped pages with a plain page: add new types there.
+- Page sizes are real rewrites of the file, one undo step (`changePageSizes` in the store). `lib/pageResize.ts` moves contents and annotations, and returns the shift for the overlay edits: `shiftEdit` needs to know every positional field of a new edit type.
+- `ArtboardTool.tsx` (drag the edges; geometry in `lib/artboard.ts`) and the crop tool take over one page (`useViewerStore.pageTool`) and share `PageToolBar.tsx`. `PageSizeDialog.tsx` scales contents and handles several pages.
+- Never use `window.confirm`: embedded browsers answer "no" without showing it. Do it and offer Undo in the toast (`toastWithUndo`), or use `askChoice`.
+
 ### Gotchas
 
 - The page virtualizer works in **on-screen pixels**: row sizes are multiplied by `zoom`, and page shells sit at `item.start / zoom` inside the zoom-scaled spacer. Mixing unscaled offsets with the scroll container's `scrollTop` makes the page readout and jump-to-page wrong at any zoom other than 100%.
+
+- Pages can be rotated by CSS. An overlay that turns a pointer position into page coordinates must use `pointerOnPage` (`lib/layerPointer.ts`); subtracting `getBoundingClientRect()` and dividing by zoom is wrong on a rotated page.
 
 - A `useEffect` that resets its own trigger flag at the top cancels its own in-flight async work — reset in `finally` instead (this bit the OCR flows).
 - When verifying in a real browser: pdf.js keeps the page busy so screenshot/read_page tools time out on this app — drive and assert with injected JavaScript instead.

@@ -42,6 +42,7 @@ import {
   Table2,
   Info,
   RotateCw,
+  Scaling,
   Trash2,
   MoveHorizontal,
   Maximize,
@@ -68,6 +69,12 @@ import {
   Moon,
   Paperclip,
   Layers,
+  ArrowLeft,
+  ArrowRight,
+  Keyboard,
+  Settings,
+  Wrench,
+  X,
 } from "lucide-react";
 import { useEditorStore } from "../store/useEditorStore";
 import { useEditorActions } from "../hooks/useEditorActions";
@@ -76,6 +83,11 @@ import { useCommentsUiStore } from "../store/useCommentsUiStore";
 import { STAMP_PRESETS, isAnnotation } from "../lib/annotations";
 import { useViewerStore } from "../store/useViewerStore";
 import { toggleFullscreen } from "../lib/fullscreen";
+import { shortcutLabel } from "../lib/shortcuts";
+import { stepComment } from "../lib/commentActions";
+import { closeOtherTabs, closeTab, stepTab } from "../lib/tabs";
+import { useSettingsUi } from "../store/useSettingsUi";
+import { useTabsStore } from "../store/useTabsStore";
 import { showAttachments, showLayers } from "../lib/sidebarActions";
 
 type Props = {
@@ -84,7 +96,7 @@ type Props = {
 
 type PaletteAction = {
   id: string;
-  group: "File" | "Mode" | "Add" | "Annotate" | "Redact" | "Pages" | "View" | "Export";
+  group: "File" | "Mode" | "Add" | "Annotate" | "Redact" | "Pages" | "View" | "Export" | "App";
   label: string;
   icon: ReactNode;
   shortcut?: string;
@@ -101,6 +113,7 @@ const GROUP_ORDER: PaletteAction["group"][] = [
   "Pages",
   "View",
   "Export",
+  "App",
 ];
 
 /** In-house command palette (no cmdk dependency). Opened with ⌘K from App. */
@@ -114,6 +127,7 @@ export function CommandPalette({ onClose }: Props) {
   const hasAttachments = useViewerStore((s) => s.attachments.length > 0);
   const hasLayers = useViewerStore((s) => s.layers !== null);
   const twoPage = useViewerStore((s) => s.pageLayout === "two");
+  const tabCount = useTabsStore((s) => s.tabs.length);
   const actions = useEditorActions();
 
   const [query, setQuery] = useState("");
@@ -136,6 +150,7 @@ export function CommandPalette({ onClose }: Props) {
         group: "File",
         label: "Open files…",
         icon: <FilePlus2 size={16} />,
+        shortcut: shortcutLabel("open"),
         run: () => runAndClose(actions.pickPdf),
       },
       {
@@ -144,6 +159,32 @@ export function CommandPalette({ onClose }: Props) {
         label: "Open PDF from URL…",
         icon: <Link2 size={16} />,
         run: () => runAndClose(actions.openUrlDialog),
+      },
+      {
+        id: "tab-next",
+        group: "File",
+        label: "Next tab",
+        icon: <ArrowRight size={16} />,
+        shortcut: shortcutLabel("tab-next"),
+        disabled: tabCount < 2,
+        run: () => runAndClose(() => stepTab(1)),
+      },
+      {
+        id: "tab-close",
+        group: "File",
+        label: "Close this file",
+        icon: <X size={16} />,
+        shortcut: shortcutLabel("tab-close"),
+        disabled: noFile,
+        run: () => runAndClose(() => void closeTab()),
+      },
+      {
+        id: "tab-close-others",
+        group: "File",
+        label: "Close other tabs",
+        icon: <X size={16} />,
+        disabled: tabCount < 2,
+        run: () => runAndClose(() => void closeOtherTabs()),
       },
       {
         id: "convert",
@@ -279,7 +320,7 @@ export function CommandPalette({ onClose }: Props) {
       {
         id: "ann-comment",
         group: "Annotate",
-        label: "Add Comment",
+        label: "Add note (comment)",
         icon: <MessageSquare size={16} />,
         shortcut: "C",
         disabled: noFile,
@@ -327,6 +368,24 @@ export function CommandPalette({ onClose }: Props) {
             }),
         }),
       ),
+      {
+        id: "ann-next",
+        group: "Annotate",
+        label: "Next note or mark",
+        icon: <ArrowRight size={16} />,
+        shortcut: shortcutLabel("note-next"),
+        disabled: noFile || !hasComments,
+        run: () => runAndClose(() => stepComment(1)),
+      },
+      {
+        id: "ann-previous",
+        group: "Annotate",
+        label: "Previous note or mark",
+        icon: <ArrowLeft size={16} />,
+        shortcut: shortcutLabel("note-previous"),
+        disabled: noFile || !hasComments,
+        run: () => runAndClose(() => stepComment(-1)),
+      },
       {
         id: "ann-panel",
         group: "Annotate",
@@ -402,6 +461,22 @@ export function CommandPalette({ onClose }: Props) {
         run: () => runAndClose(() => actions.rotatePage(90)),
       },
       {
+        id: "page-size",
+        group: "Pages",
+        label: "Resize page by dragging its edges",
+        icon: <Scaling size={16} />,
+        disabled: noFile,
+        run: () => runAndClose(() => actions.startPageResize()),
+      },
+      {
+        id: "page-size-dialog",
+        group: "Pages",
+        label: "Page size: scale contents or resize several pages…",
+        icon: <Scaling size={16} />,
+        disabled: noFile,
+        run: () => runAndClose(() => actions.openPageSize()),
+      },
+      {
         id: "page-delete",
         group: "Pages",
         label: "Delete Current Page",
@@ -414,7 +489,7 @@ export function CommandPalette({ onClose }: Props) {
         group: "Pages",
         label: "Bookmark This Page",
         icon: <BookmarkPlus size={16} />,
-        shortcut: "⌘B",
+        shortcut: shortcutLabel("bookmark"),
         disabled: noFile,
         run: () => runAndClose(() => void actions.addBookmark()),
       },
@@ -561,7 +636,7 @@ export function CommandPalette({ onClose }: Props) {
         group: "View",
         label: "Zoom: Reset to 100%",
         icon: <Maximize size={16} />,
-        shortcut: "⌘0",
+        shortcut: shortcutLabel("zoom-reset"),
         disabled: noFile,
         run: () => runAndClose(() => useEditorStore.getState().resetZoom()),
       },
@@ -642,6 +717,7 @@ export function CommandPalette({ onClose }: Props) {
         group: "Export",
         label: "Download PDF",
         icon: <Download size={16} />,
+        shortcut: shortcutLabel("download"),
         disabled: noFile,
         run: () => runAndClose(() => void actions.downloadPdf()),
       },
@@ -750,6 +826,29 @@ export function CommandPalette({ onClose }: Props) {
         run: () => runAndClose(actions.openPdfaExport),
       },
       {
+        id: "settings",
+        group: "App",
+        label: "Settings…",
+        icon: <Settings size={16} />,
+        shortcut: shortcutLabel("settings"),
+        run: () => runAndClose(() => useSettingsUi.getState().open()),
+      },
+      {
+        id: "shortcuts",
+        group: "App",
+        label: "Keyboard shortcuts",
+        icon: <Keyboard size={16} />,
+        shortcut: shortcutLabel("shortcuts"),
+        run: () => runAndClose(() => useSettingsUi.getState().open("shortcuts")),
+      },
+      {
+        id: "troubleshooting",
+        group: "App",
+        label: "Troubleshooting",
+        icon: <Wrench size={16} />,
+        run: () => runAndClose(() => useSettingsUi.getState().open("troubleshooting")),
+      },
+      {
         id: "protect",
         group: "Export",
         label: "Protect PDF (password & permissions)…",
@@ -761,7 +860,18 @@ export function CommandPalette({ onClose }: Props) {
     // actions is recreated each render but its handlers read the store at call
     // time, so the static list is fine to memoize on the reactive inputs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [noFile, ocrBusy, hasHeaderFooter, hasWatermark, hasForm, hasAttachments, hasLayers, twoPage],
+    [
+      noFile,
+      ocrBusy,
+      hasHeaderFooter,
+      hasWatermark,
+      hasForm,
+      hasComments,
+      hasAttachments,
+      hasLayers,
+      twoPage,
+      tabCount,
+    ],
   );
 
   const filtered = useMemo(() => {

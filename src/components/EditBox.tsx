@@ -1,15 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { Trash2, ScanText, RefreshCw, GripVertical } from "lucide-react";
+import {
+  Trash2,
+  ScanText,
+  RefreshCw,
+  GripVertical,
+  MessageSquarePlus,
+  MessageSquareText,
+} from "lucide-react";
 import type { PdfEdit } from "../store/useEditorStore";
 import { useEditorStore, makeTextEdit, textToRuns } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
+import { holding } from "../lib/documentHold";
 import { IMAGE_ACCEPT, imageFileToDataUrl } from "../lib/imageFile";
 import { isTextEditRedacted, redactMarks } from "../lib/redactGeometry";
-import { scalePoints } from "../lib/annotations";
+import { isAnnotation, scalePoints } from "../lib/annotations";
 import { RectanglePreview, ShapeSvg, StampPreview } from "./AnnotationShape";
 import { PageRnd } from "./PageRnd";
 import { TextFormatToolbar } from "./TextFormatToolbar";
 import { RichTextEditor } from "./RichTextEditor";
+import { NoteBubble } from "./NoteBubble";
 
 type SelectionRangeGetter = () => { start: number; end: number } | null;
 
@@ -40,13 +49,19 @@ export function EditBox({ edit }: Props) {
   // The editor registers a selection-range getter here so the toolbar can apply
   // formatting to just the selected characters.
   const getSelectionRange = useRef<SelectionRangeGetter | null>(null);
-  const [showComment, setShowComment] = useState(false);
-
-  // Collapse the comment textarea when the box is deselected, so it doesn't
-  // reappear the next time this box is selected.
+  const setPendingFocus = useEditorStore((s) => s.setPendingFocus);
+  // A sticky note is its note, so selecting one opens it. Any other mark shows its
+  // note when asked, and starts closed the next time it is selected.
+  const [noteAsked, setNoteAsked] = useState(false);
   useEffect(() => {
-    if (!selected) setShowComment(false);
+    if (!selected) setNoteAsked(false);
   }, [selected]);
+
+  function openNote() {
+    selectEdit(edit.id);
+    setNoteAsked(true);
+    setPendingFocus({ editId: edit.id, caretOffset: 0 });
+  }
 
   /** Swap the picture of an image edit in place, keeping its box geometry. */
   function swapImage() {
@@ -55,7 +70,7 @@ export function EditBox({ edit }: Props) {
     input.type = "file";
     input.accept = IMAGE_ACCEPT;
     input.style.display = "none";
-    input.onchange = async () => {
+    input.onchange = holding("An image is being added", async () => {
       const picked = input.files?.[0];
       input.remove();
       if (!picked) return;
@@ -65,13 +80,13 @@ export function EditBox({ edit }: Props) {
       } catch {
         addToast("Could not decode that image.", "error");
       }
-    };
+    });
     // Safari/mobile block .click() on a detached input; mount it briefly.
     document.body.appendChild(input);
     input.click();
   }
 
-  async function ocrImage() {
+  const ocrImage = holding("Text is being extracted", async () => {
     if (edit.type !== "image") return;
     setOcrBusy(true);
     setOcrProgress(0);
@@ -105,7 +120,7 @@ export function EditBox({ edit }: Props) {
       setOcrBusy(false);
       setOcrProgress(0);
     }
-  }
+  });
 
   return (
     <PageRnd
@@ -116,12 +131,13 @@ export function EditBox({ edit }: Props) {
       scale={zoom}
       // Likewise for the page's rotation, which is a CSS transform too.
       data-page-rotation={rotation}
+      data-edit-id={edit.id}
       bounds="parent"
       // Don't start a drag from inside any interactive child (editor, toolbar,
       // buttons, comment body), so text selection, typing, and clicks work. The
       // box still drags from its body (non-text types) and from the .drag-handle
       // — which is deliberately NOT cancelled, so it always initiates a move.
-      cancel=".rich-text-editor, .text-format-toolbar, .delete, .comment-body, .comment-pin, .ocr-image-btn"
+      cancel=".rich-text-editor, .text-format-toolbar, .delete, .note-bubble, .note-btn, .comment-pin, .ocr-image-btn"
       onMouseDown={(event) => {
         event.stopPropagation();
         selectEdit(edit.id);
@@ -256,34 +272,55 @@ export function EditBox({ edit }: Props) {
       )}
 
       {edit.type === "comment" && (
-        <>
-          <button
-            type="button"
-            className="comment-pin"
-            style={{ background: edit.color }}
-            title={edit.text || "Comment"}
-            aria-label={edit.text ? `Comment: ${edit.text}` : "Comment"}
-            aria-expanded={showComment || selected}
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowComment((v) => !v);
-            }}
-          />
-          {(showComment || selected) && (
-            <textarea
-              className="comment-body"
-              aria-label="Comment text"
-              value={edit.text}
-              placeholder="Add a comment…"
-              onMouseDown={(e) => e.stopPropagation()}
-              onChange={(e) => updateEdit(edit.id, { text: e.target.value })}
-            />
-          )}
-        </>
+        <button
+          type="button"
+          className="comment-pin"
+          style={{ background: edit.color }}
+          title={edit.text || "Comment"}
+          aria-label={edit.text ? `Comment: ${edit.text}` : "Comment"}
+          aria-expanded={selected}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (selected) selectEdit(null);
+            else openNote();
+          }}
+        />
       )}
 
-      {selected && (
+      {isAnnotation(edit) && edit.type !== "comment" && selected && (
+        <button
+          type="button"
+          className="note-btn"
+          title={edit.text ? "Show note" : "Add a note"}
+          aria-label={edit.text ? "Show this mark's note" : "Add a note to this mark"}
+          aria-expanded={noteAsked}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (noteAsked) setNoteAsked(false);
+            else openNote();
+          }}
+        >
+          {edit.text ? (
+            <MessageSquareText size={14} aria-hidden="true" />
+          ) : (
+            <MessageSquarePlus size={14} aria-hidden="true" />
+          )}
+        </button>
+      )}
+
+      {isAnnotation(edit) && selected && (edit.type === "comment" || noteAsked) && (
+        <NoteBubble
+          edit={edit}
+          rotation={rotation}
+          onClose={() => (edit.type === "comment" ? selectEdit(null) : setNoteAsked(false))}
+        />
+      )}
+
+      {/* A sticky note is deleted from its bubble. */}
+      {selected && edit.type !== "comment" && (
         <button
           type="button"
           className="delete"

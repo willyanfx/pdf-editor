@@ -8,8 +8,9 @@ import {
   flushAutosave,
   formatRelativeTime,
   markDocumentSaved,
-  recoverPending,
+  setAutosaveSlot,
   startAutosave,
+  takeRecovered,
   useRecoveryStore,
 } from "./autosave";
 import { isDocumentDirty, useEditorStore } from "../store/useEditorStore";
@@ -25,6 +26,9 @@ function openDocument(file: File, numPages = 2) {
   useEditorStore.getState().setNumPages(numPages);
 }
 
+/** The most recently saved slot, or null. */
+const readRecord = async () => (await __testing.readRecords())[0] ?? null;
+
 /** Count writes to the File key vs. the meta key. */
 function spyOnPuts() {
   const spy = vi.spyOn(IDBObjectStore.prototype, "put"); // calls through
@@ -33,7 +37,7 @@ function spyOnPuts() {
 
 beforeEach(async () => {
   __testing.reset();
-  await __testing.deleteRecord();
+  await __testing.clear();
   useEditorStore.getState().setFile(pdf("seed.pdf"));
 });
 
@@ -46,7 +50,7 @@ afterEach(() => {
 test("a clean document is never saved", async () => {
   openDocument(pdf());
   await flushAutosave();
-  expect(await __testing.readRecord()).toBeNull();
+  expect(await readRecord()).toBeNull();
 });
 
 test("a dirty document round-trips file and snapshot through IndexedDB", async () => {
@@ -56,7 +60,7 @@ test("a dirty document round-trips file and snapshot through IndexedDB", async (
   useEditorStore.getState().setPageOp(1, { rotation: 90 });
   await flushAutosave();
 
-  const record = await __testing.readRecord();
+  const record = await readRecord();
   expect(record).not.toBeNull();
   expect(record!.fileName).toBe("report.pdf");
   expect(record!.file.name).toBe("report.pdf");
@@ -88,7 +92,7 @@ test("the File is only rewritten when its identity changes", async () => {
   await flushAutosave();
   expect(keys()).toEqual(["file", "meta", "meta", "file", "meta"]);
 
-  const record = await __testing.readRecord();
+  const record = await readRecord();
   expect(record!.file.size).toBe(5);
   expect(record!.snapshot.edits).toHaveLength(3);
 });
@@ -150,12 +154,12 @@ test("a successful download marks the document saved and clears the slot", async
   openDocument(pdf());
   useEditorStore.getState().addEdit(rect("r1"));
   await flushAutosave();
-  expect(await __testing.readRecord()).not.toBeNull();
+  expect(await readRecord()).not.toBeNull();
 
   markDocumentSaved(useEditorStore.getState().revision);
   expect(isDocumentDirty()).toBe(false);
   await flushAutosave();
-  expect(await __testing.readRecord()).toBeNull();
+  expect(await readRecord()).toBeNull();
 });
 
 test("a queued save does not resurrect the slot after a download", async () => {
@@ -164,7 +168,7 @@ test("a queued save does not resurrect the slot after a download", async () => {
   void flushAutosave(); // queued, not yet settled
   markDocumentSaved(useEditorStore.getState().revision);
   await flushAutosave();
-  expect(await __testing.readRecord()).toBeNull();
+  expect(await readRecord()).toBeNull();
 });
 
 test("edits made during an export keep the document dirty and saved", async () => {
@@ -175,7 +179,7 @@ test("edits made during an export keep the document dirty and saved", async () =
   markDocumentSaved(exportedRevision);
   expect(isDocumentDirty()).toBe(true);
   await flushAutosave();
-  const record = await __testing.readRecord();
+  const record = await readRecord();
   expect(record!.snapshot.edits).toHaveLength(2);
 });
 
@@ -220,92 +224,63 @@ test("offers recovery of the stored document at startup", async () => {
   expect(typeof info?.savedAt).toBe("number");
 });
 
-test("no prompt when the user already opened another file", async () => {
+test("last session's work is offered even after another file was opened", async () => {
   await seedPreviousSession();
-  useEditorStore.getState().setFile(pdf("other.pdf"));
-  await checkForRecovery();
-  expect(useRecoveryStore.getState().info).toBeNull();
-});
-
-test("opening and editing another file cannot overwrite an unanswered slot", async () => {
-  await seedPreviousSession();
-  await checkForRecovery();
-
+  setAutosaveSlot("new-tab");
   openDocument(pdf("other.pdf"));
   useEditorStore.getState().addEdit(rect("n1"));
   await flushAutosave();
-  // ...nor can downloading it delete the old work.
+  await checkForRecovery();
+  // Only the old work: what this session saved is already open.
+  expect(useRecoveryStore.getState().info).toMatchObject({ fileName: "old.pdf", count: 1 });
+});
+
+test("new work is saved beside an unanswered recovery, never over it", async () => {
+  await seedPreviousSession();
+  await checkForRecovery();
+  setAutosaveSlot("new-tab");
+  openDocument(pdf("other.pdf"));
+  useEditorStore.getState().addEdit(rect("n1"));
+  await flushAutosave();
+  const names = async () => (await __testing.readRecords()).map((r) => r.fileName).sort();
+  expect(await names()).toEqual(["old.pdf", "other.pdf"]);
+
+  // Downloading the new document clears its own slot only.
   markDocumentSaved(useEditorStore.getState().revision);
   await flushAutosave();
-
-  const record = await __testing.readRecord();
-  expect(record?.fileName).toBe("old.pdf");
-  expect(record?.snapshot.edits.map((e) => e.id)).toEqual(["old1"]);
+  expect(await names()).toEqual(["old.pdf"]);
+  expect((await readRecord())?.snapshot.edits.map((e) => e.id)).toEqual(["old1"]);
 });
 
-test("editing another file while the prompt is unanswered says autosave is paused", async () => {
-  const { useToastStore } = await import("../store/useToastStore");
+test("Discard deletes last session's slots and leaves this session's", async () => {
   await seedPreviousSession();
   await checkForRecovery();
-  const listeners = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-  vi.stubGlobal("document", { visibilityState: "visible", ...listeners });
-  vi.stubGlobal("window", listeners);
-  const stop = startAutosave();
-  try {
-    openDocument(pdf("other.pdf"));
-    useEditorStore.getState().addEdit(rect("n1"));
-    useEditorStore.getState().addEdit(rect("n2"));
-    const notices = useToastStore
-      .getState()
-      .toasts.filter((t) => t.message.startsWith("Autosave is paused"));
-    expect(notices).toHaveLength(1);
-  } finally {
-    stop();
-  }
-});
-
-test("Discard deletes the slot and lets autosave resume", async () => {
-  await seedPreviousSession();
-  await checkForRecovery();
-  await discardPending();
-  expect(useRecoveryStore.getState().info).toBeNull();
-  expect(await __testing.readRecord()).toBeNull();
-
+  setAutosaveSlot("new-tab");
   openDocument(pdf("new.pdf"));
   useEditorStore.getState().addEdit(rect("n1"));
   await flushAutosave();
-  expect((await __testing.readRecord())?.fileName).toBe("new.pdf");
-});
-
-test("Recover opens the stored file, then restores the snapshot once pages are known", async () => {
-  await seedPreviousSession();
-  await checkForRecovery();
-  recoverPending();
-
-  const opened = useEditorStore.getState();
-  expect(opened.file?.name).toBe("old.pdf");
-  expect(opened.edits).toEqual([]); // not restored until the viewer reports pages
+  await discardPending();
   expect(useRecoveryStore.getState().info).toBeNull();
-
-  useEditorStore.getState().setNumPages(3); // what PdfViewer does on load
-  const restored = useEditorStore.getState();
-  expect(restored.edits.map((e) => e.id)).toEqual(["old1"]);
-  expect(restored.pageOrder).toEqual([2, 1, 0]);
-  expect(isDocumentDirty()).toBe(true);
-
-  // The slot already has this File; saving the restored document only touches meta.
-  const { keys } = spyOnPuts();
-  await flushAutosave();
-  expect(keys()).toEqual(["meta"]);
+  expect((await __testing.readRecords()).map((r) => r.fileName)).toEqual(["new.pdf"]);
 });
 
-test("Recover gives up quietly if another file replaces it before it loads", async () => {
-  await seedPreviousSession();
+test("each tab keeps its own slot, and all of them are offered", async () => {
+  for (const name of ["a", "b"]) {
+    setAutosaveSlot(name);
+    openDocument(pdf(`${name}.pdf`));
+    useEditorStore.getState().addEdit(rect(name));
+    void flushAutosave();
+  }
+  await flushAutosave();
+  __testing.reset();
   await checkForRecovery();
-  recoverPending();
-  useEditorStore.getState().setFile(pdf("other.pdf"));
-  useEditorStore.getState().setNumPages(1);
-  expect(useEditorStore.getState().edits).toEqual([]);
+  expect(useRecoveryStore.getState().info?.count).toBe(2);
+
+  const records = takeRecovered();
+  expect(new Set(records.map((r) => [r.id, r.fileName, r.snapshot.edits[0].id].join()))).toEqual(
+    new Set(["a,a.pdf,a", "b,b.pdf,b"]),
+  );
+  expect(useRecoveryStore.getState().info).toBeNull();
 });
 
 test("formatRelativeTime", () => {

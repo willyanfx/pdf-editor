@@ -1,4 +1,7 @@
 export type Theme = "light" | "dark";
+/** What the user picked; "system" follows the computer, and is what no saved
+ * choice means. */
+export type ThemeChoice = Theme | "system";
 
 /** Also read by the inline script in index.html that sets the theme before first
  * paint — keep the two in sync. */
@@ -31,9 +34,10 @@ export function readStoredTheme(): unknown {
   }
 }
 
-export function storeTheme(theme: Theme): void {
+export function storeTheme(choice: ThemeChoice): void {
   try {
-    safeStorage()?.setItem(THEME_STORAGE_KEY, theme);
+    if (choice === "system") safeStorage()?.removeItem(THEME_STORAGE_KEY);
+    else safeStorage()?.setItem(THEME_STORAGE_KEY, choice);
   } catch {
     // The choice just won't survive a reload.
   }
@@ -41,6 +45,18 @@ export function storeTheme(theme: Theme): void {
 
 export function systemPrefersDark(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+/** The saved choice, or "system" when there is none. */
+export function initialThemeChoice(): ThemeChoice {
+  const stored = readStoredTheme();
+  return isTheme(stored) ? stored : "system";
+}
+
+/** Call `onChange` whenever the computer switches between light and dark. */
+export function watchSystemTheme(onChange: () => void): void {
+  if (typeof matchMedia !== "function") return;
+  matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", onChange);
 }
 
 /** The theme to start with: saved choice, else the OS preference. */

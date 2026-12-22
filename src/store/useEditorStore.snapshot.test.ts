@@ -3,7 +3,8 @@ import {
   getDocumentSnapshot,
   isDocumentDirty,
   makeTextEdit,
-  restoreDocumentSnapshot,
+  newDocument,
+  showDocument,
   useEditorStore,
 } from "./useEditorStore";
 
@@ -82,7 +83,7 @@ test("setFile resets the revision counters", () => {
   expect(isDocumentDirty()).toBe(false);
 });
 
-test("snapshot round-trips through restoreDocumentSnapshot", () => {
+test("a recovered snapshot opens as a changed document with no history", () => {
   const s = useEditorStore.getState();
   s.addEdit(rect("r1"));
   s.setPageOp(1, { rotation: 180 });
@@ -93,9 +94,8 @@ test("snapshot round-trips through restoreDocumentSnapshot", () => {
   // Diverge, then restore.
   s.addEdit(rect("r2"));
   s.deletePage(0);
-  const pastLength = useEditorStore.getState()._past.length;
   s.selectEdit("r2");
-  restoreDocumentSnapshot(snap);
+  showDocument(newDocument(snap.file!, snap));
 
   const after = useEditorStore.getState();
   expect(after.edits.map((e) => e.id)).toEqual(["r1"]);
@@ -104,8 +104,7 @@ test("snapshot round-trips through restoreDocumentSnapshot", () => {
   expect(after.file).toBe(snap.file);
   expect(after.numPages).toBe(snap.numPages);
   expect(after.selectedEditId).toBeNull();
-  // No history entry added, and the restored document counts as changed.
-  expect(after._past).toHaveLength(pastLength);
+  expect(after._past).toEqual([]);
   expect(isDocumentDirty()).toBe(true);
 });
 
@@ -117,29 +116,27 @@ test("getDocumentSnapshot deep-clones so later edits don't mutate it", () => {
   expect(snap.edits[0].x).toBe(1);
 });
 
-test("restoring a snapshot taken before the outline loaded keeps the file's outline", () => {
-  const loaded = [{ id: "b1", title: "Intro", pageIndex: 0, children: [] }];
+test("a snapshot taken before the outline loaded leaves it to be read from the file", () => {
   useEditorStore.setState({ outlineStatus: "pending", bookmarks: [] });
   const snap = getDocumentSnapshot();
-  expect(snap.outlineStatus).toBe("pending");
+  const file = pdf();
+  showDocument(newDocument(file, snap));
+  expect(useEditorStore.getState().outlineStatus).toBe("pending");
 
-  // The viewer reads the file's outline after the snapshot was taken.
-  useEditorStore.setState({ outlineStatus: "ready", bookmarks: loaded });
-  restoreDocumentSnapshot(snap);
-
-  const after = useEditorStore.getState();
-  expect(after.bookmarks).toEqual(loaded);
-  expect(after.outlineStatus).toBe("ready");
+  const loaded = [{ id: "b1", title: "Intro", pageIndex: 0, children: [] }];
+  useEditorStore.getState().applyLoadedBookmarks(file, loaded);
+  expect(useEditorStore.getState().bookmarks).toEqual(loaded);
 });
 
-test("restoring a snapshot with read bookmarks applies them and marks the outline ready", () => {
+test("a snapshot with read bookmarks keeps them when the file's own outline loads", () => {
   const edited = [{ id: "b2", title: "Renamed", pageIndex: 1, children: [] }];
   useEditorStore.setState({ outlineStatus: "ready", bookmarks: edited });
   const snap = getDocumentSnapshot();
+  const file = pdf();
+  showDocument(newDocument(file, snap));
 
-  useEditorStore.setState({ outlineStatus: "pending", bookmarks: [] });
-  restoreDocumentSnapshot(snap);
-
+  const loaded = [{ id: "b1", title: "Intro", pageIndex: 0, children: [] }];
+  useEditorStore.getState().applyLoadedBookmarks(file, loaded);
   const after = useEditorStore.getState();
   expect(after.bookmarks).toEqual(edited);
   expect(after.outlineStatus).toBe("ready");

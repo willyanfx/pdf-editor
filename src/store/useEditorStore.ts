@@ -12,7 +12,9 @@ import {
   type BookmarkDropPlace,
   type BookmarkMove,
 } from "../lib/bookmarks";
-import type { PDFDocument } from "pdf-lib";
+import type { PDFDocument, PDFPage } from "pdf-lib";
+import type { Insets } from "../lib/pageBox";
+import type { EditShift } from "../lib/pageResize";
 import {
   createdPages,
   planDuplicate,
@@ -21,6 +23,7 @@ import {
   planSurround,
   remapPageState,
   removePagesFromState,
+  type PageIndexedState,
   type PagePlan,
 } from "../lib/pageRemap";
 import {
@@ -37,6 +40,7 @@ import {
 } from "../lib/formFields";
 import { buildFindRegExp, type FindOptions } from "../lib/findText";
 import { useToastStore } from "./useToastStore";
+import { holdDocument } from "../lib/documentHold";
 
 export type { InsertSource };
 
@@ -588,6 +592,17 @@ type EditorState = {
   /** Remove several pages (and their edits/transforms) as one undo step. Refuses
    * to remove every visible page. */
   deletePages: (pageIndices: number[]) => void;
+  /** Give pages a new size (in points, as they are seen), with everything on them
+   * scaled to fit or left at its size. `keepOrientation` turns the size to match
+   * each page. One undo step. Resolves to whether it worked. */
+  resizePages: (
+    pageIndices: number[],
+    size: { width: number; height: number },
+    options: { fit: boolean; keepOrientation?: boolean },
+  ) => Promise<boolean>;
+  /** Move a page's edges in (or, negative, out) by these amounts of 800px space,
+   * leaving what is on it in place. One undo step. Resolves to whether it worked. */
+  reframePage: (pageIndex: number, insets: Insets) => Promise<boolean>;
   /** Insert a real copy of each page right after it (rewrites the File; edits and
    * transforms are copied too). One undo step. Resolves to the new pages' indices,
    * or null if nothing changed. */
@@ -699,10 +714,16 @@ function snapshot(state: {
 async function rewritePages(
   makePlan: (baseCount: number, pageOrder: number[], extraCount: number) => PagePlan,
   loadExtra?: () => Promise<PDFDocument>,
+  /** Changes pages of the loaded file itself. What it returns is applied to the
+   * page-indexed state in the same step. */
+  changePages?: (
+    baseDoc: PDFDocument,
+  ) => Promise<(state: PageIndexedState) => Partial<PageIndexedState>>,
 ): Promise<PagePlan | null> {
   const start = useEditorStore.getState();
   const { file } = start;
   if (!file) return null;
+  const release = holdDocument("Pages are being updated");
   try {
     const { loadPdf, buildPlannedPdf } = await import("../lib/pageOrganize");
     const [baseDoc, extra] = await Promise.all([
@@ -711,6 +732,7 @@ async function rewritePages(
     ]);
     const order = start.pageOrder.length ? start.pageOrder : baseDoc.getPageIndices();
     const plan = makePlan(baseDoc.getPageCount(), order, extra?.getPageCount() ?? 0);
+    const follow = await changePages?.(baseDoc);
     const bytes = await buildPlannedPdf(baseDoc, plan.layout, extra);
     // .slice() strips the generic ArrayBufferLike parameter File() rejects.
     const newFile = new File([bytes.slice()], file.name, { type: "application/pdf" });
@@ -720,9 +742,11 @@ async function rewritePages(
       if (state.file !== file || state.pageOrder !== start.pageOrder) return {};
       committed = true;
       lastCoalesce = null;
+      const remapped = remapPageState(state, plan);
       return {
         ...pushHistory(state, snapshot(state)),
-        ...remapPageState(state, plan),
+        ...remapped,
+        ...follow?.(remapped),
         file: newFile,
         numPages: plan.layout.length,
         selectedEditId: null,
@@ -738,7 +762,51 @@ async function rewritePages(
     const msg = err instanceof Error ? err.message : "Could not update the pages.";
     useToastStore.getState().addToast(msg, "error");
     return null;
+  } finally {
+    release();
   }
+}
+
+/** Give pages new sizes with `change`, and move the edits on them along. One undo
+ * step. Resolves to whether it worked. */
+async function changePageSizes(
+  pageIndices: number[],
+  change: (page: PDFPage, op: PageOp | undefined) => EditShift,
+): Promise<boolean> {
+  const plan = await rewritePages(
+    (baseCount, pageOrder) => ({
+      layout: Array.from({ length: baseCount }, (_, index) => ({ kind: "base", index })),
+      pageOrder,
+    }),
+    undefined,
+    async (baseDoc) => {
+      const { shiftBookmarks, shiftEdit } = await import("../lib/pageResize");
+      const { pageOps } = useEditorStore.getState();
+      const shifts = new Map(
+        [...new Set(pageIndices)].map((index) => [
+          index,
+          change(
+            baseDoc.getPage(index),
+            pageOps.find((o) => o.pageIndex === index),
+          ),
+        ]),
+      );
+      return (state) => ({
+        edits: state.edits.map((e) => {
+          const shift = shifts.get(e.pageIndex);
+          return shift ? shiftEdit(e, shift) : e;
+        }),
+        bookmarks: shiftBookmarks(state.bookmarks, shifts),
+        // The crop is part of the page now.
+        pageOps: state.pageOps.map((o) =>
+          shifts.has(o.pageIndex) ? { ...o, crop: undefined } : o,
+        ),
+      });
+    },
+  );
+  // A targeted signature zone is where the contents used to be.
+  if (plan) useEditorStore.setState({ signaturePlacement: null });
+  return plan !== null;
 }
 
 /** Push an entry onto _past, capping at 100 entries, and clear _future. Also
@@ -1208,6 +1276,18 @@ export const useEditorStore = create<EditorState>()(
           };
         }),
 
+      resizePages: async (pageIndices, size, options) => {
+        const { resizePage } = await import("../lib/pageResize");
+        return changePageSizes(pageIndices, (page, op) =>
+          resizePage(page, size, { ...options, op }),
+        );
+      },
+
+      reframePage: async (pageIndex, insets) => {
+        const { reframePage } = await import("../lib/pageResize");
+        return changePageSizes([pageIndex], (page) => reframePage(page, insets));
+      },
+
       duplicatePages: async (pageIndices) => {
         const plan = await rewritePages((baseCount, order) =>
           planDuplicate(baseCount, order, pageIndices),
@@ -1235,15 +1315,96 @@ export const useEditorStore = create<EditorState>()(
   ),
 );
 
+// ---------------------------------------------------------------------------
+// Whole documents (tabs)
+// ---------------------------------------------------------------------------
+
+/** Fields of `initialState` that belong to the app or to a moment, not to the
+ * open document: preferences, OCR progress, dialogs, the tool in hand. */
+const NOT_DOCUMENT = [
+  "ocrEngine",
+  "zoom",
+  "zoomPreset",
+  "zoomBeforeFit",
+  "mode",
+  "selectedEditId",
+  "ocrModelLoad",
+  "ocrBusy",
+  "ocrProgress",
+  "ocrRequestPageIndex",
+  "ocrAllRequest",
+  "ocrAllProgress",
+  "ocrAllCancelled",
+  "pendingFocus",
+  "passwordPrompt",
+  "signatureModalOpen",
+  "signaturePlacement",
+  "splitDialogOpen",
+  "compareDialogOpen",
+  "metadataModalOpen",
+  "urlDialogOpen",
+  "compressDialogOpen",
+  "protectDialogOpen",
+  // Read again by the viewer whenever the document loads.
+  "formFields",
+  "redactSearchOpen",
+  "redactConfirm",
+] as const satisfies readonly (keyof typeof initialState)[];
+
+/** Everything that makes up one open document, undo history included. Every
+ * `initialState` field is part of it unless listed in NOT_DOCUMENT, so a field
+ * added later follows its document from tab to tab without further work. */
+export type DocumentState = Omit<typeof initialState, (typeof NOT_DOCUMENT)[number]> & {
+  _past: HistoryEntry[];
+  _future: HistoryEntry[];
+};
+
+/** The open document, to be put back with showDocument(). */
+export function captureDocument(): DocumentState {
+  const state = useEditorStore.getState();
+  const keys = (Object.keys(initialState) as (keyof typeof initialState)[]).filter(
+    (k) => !(NOT_DOCUMENT as readonly string[]).includes(k),
+  );
+  return {
+    ...Object.fromEntries(keys.map((k) => [k, state[k]])),
+    _past: state._past,
+    _future: state._future,
+  } as DocumentState;
+}
+
+/** A document as it is on opening `file`, or with recovered work applied to it. */
+export function newDocument(file: File, recovered?: DocumentSnapshot): DocumentState {
+  const doc: DocumentState = { ...initialState, _past: [], _future: [], file };
+  for (const k of NOT_DOCUMENT) delete (doc as Record<string, unknown>)[k];
+  return recovered ? { ...doc, ...restorable(recovered), file, revision: 1 } : doc;
+}
+
+/** Put a document on screen in one step, or none (null). What was open is
+ * dropped: capture it first to keep it. */
+export function showDocument(doc: DocumentState | null): void {
+  lastCoalesce = null;
+  useEditorStore.setState((state) => ({
+    ...initialState,
+    ocrEngine: state.ocrEngine,
+    zoom: state.zoom,
+    zoomPreset: state.zoomPreset,
+    zoomBeforeFit: state.zoomBeforeFit,
+    _past: [],
+    _future: [],
+    ...doc,
+  }));
+}
+
 /** What autosave persists: exactly what snapshot() captures for undo. */
 export function getDocumentSnapshot(): DocumentSnapshot {
   const state = useEditorStore.getState();
   return { ...snapshot(state), outlineStatus: state.outlineStatus };
 }
 
-/** Apply a snapshot (e.g. from crash recovery). No history entry; clears selection. */
-export function restoreDocumentSnapshot(entry: DocumentSnapshot): void {
-  lastCoalesce = null;
+/** The state to apply for a stored snapshot. */
+function restorable(entry: DocumentSnapshot): Partial<HistoryEntry> & {
+  outlineStatus?: "ready" | "failed";
+} {
   // Spread the entry so any field a feature adds to snapshot()/HistoryEntry is
   // applied automatically (entry keys mirror state keys, as in undo()).
   const { outlineStatus, ...rest } = entry;
@@ -1253,14 +1414,11 @@ export function restoreDocumentSnapshot(entry: DocumentSnapshot): void {
   // Taken before the file's outline was read, the snapshot's empty bookmarks
   // mean "unknown", not "all deleted": keep whatever the viewer has loaded (or
   // will load) instead of wiping the outline on the next download.
-  const restored: Partial<EditorState> = { ...rest };
-  if (status === "pending") delete restored.bookmarks;
-  else restored.outlineStatus = status;
-  useEditorStore.setState((state) => ({
-    ...restored,
-    selectedEditId: null,
-    revision: state.revision + 1,
-  }));
+  if (status === "pending") {
+    const { bookmarks: _unknown, ...known } = rest;
+    return known;
+  }
+  return { ...rest, outlineStatus: status };
 }
 
 /** True when a document is open and has changed since it was opened or last

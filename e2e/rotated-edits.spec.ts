@@ -218,3 +218,53 @@ async function edgePoint(
   const y = side === "top" ? box.y : box.y + box.height / 2;
   return expectedRect(page, { x, y, width: 0, height: 0 }, rotation, zoom);
 }
+
+for (const rotation of ROTATIONS) {
+  test(`${rotation}°: a note, a highlight and a text box land where they are drawn`, async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.locator('input[type="file"]').setInputFiles(VIEWER_PDF);
+    await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
+    const shell = page.locator('.page-shell[data-page-index="0"] .page-transform');
+    await page.evaluate(
+      async ([storeUrl, turn]) => {
+        const mod = await import(/* @vite-ignore */ storeUrl as string);
+        const store = mod.useEditorStore.getState();
+        store.setZoom(0.75);
+        if (turn) store.rotatePages([0], turn);
+      },
+      [EDITOR_STORE, rotation] as const,
+    );
+    if (rotation) await expect(shell).toHaveAttribute("style", new RegExp(`${rotation}deg`));
+    const at = await shell.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.x + b.width / 2 - 120, y: Math.max(b.y, 60) + 180 };
+    });
+
+    for (const key of ["h", "t", "c"]) {
+      await page.keyboard.press(key);
+      if (key === "c") await page.mouse.click(at.x, at.y);
+      else {
+        await dragBy(page, at, { x: 90, y: 45 });
+        await page.mouse.up();
+      }
+      await expect(editBox(page)).toHaveCount(1);
+      const box = await rectOf(page);
+      // The corner that was pressed is a corner of the box, whichever way it is turned.
+      const near = (value: number, start: number, size: number) =>
+        Math.min(Math.abs(value - start), Math.abs(value - start - size));
+      expect(near(at.x, box.x, box.width), `${key} x`).toBeLessThan(1.5);
+      expect(near(at.y, box.y, box.height), `${key} y`).toBeLessThan(1.5);
+      if (key === "c") await expect(page.getByLabel("Comment text")).toBeInViewport({ ratio: 1 });
+      await page.evaluate(async (storeUrl) => {
+        const mod = await import(/* @vite-ignore */ storeUrl);
+        const store = mod.useEditorStore.getState();
+        for (const edit of store.edits) store.deleteEdit(edit.id);
+        store.setMode("select");
+      }, EDITOR_STORE);
+      await expect(editBox(page)).toHaveCount(0);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    }
+  });
+}

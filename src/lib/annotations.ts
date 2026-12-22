@@ -84,6 +84,16 @@ export const ANNOTATION_COLOR = {
   shape: "#e03131",
 } as const;
 
+/** Colors offered for a note or mark. The first is the sticky note's default. */
+export const NOTE_COLORS = [
+  { name: "Yellow", value: ANNOTATION_COLOR.comment },
+  { name: "Green", value: "#69db7c" },
+  { name: "Blue", value: "#4dabf7" },
+  { name: "Purple", value: "#b197fc" },
+  { name: "Red", value: "#ff6b6b" },
+  { name: "Gray", value: "#adb5bd" },
+] as const;
+
 export const SHAPE_STROKE = 2;
 
 // ── Stamps ─────────────────────────────────────────────────────────────────

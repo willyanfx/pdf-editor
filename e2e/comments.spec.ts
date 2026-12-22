@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString, degrees } from "pdf-lib";
 import { FEATURES_PDF } from "./global-setup";
 
 /**
@@ -276,3 +276,47 @@ test("shapes drawn while zoomed are stored in unzoomed page space", async ({ pag
   expect(rect[1]).toBeCloseTo(792 - 380 * k, 0);
   expect(rect[3]).toBeCloseTo(792 - 300 * k, 0);
 });
+
+for (const own of [90, 270]) {
+  test(`a mark drawn on a page saved turned ${own}° is in the same place in the download`, async ({
+    page,
+  }) => {
+    const open = async (bytes: Uint8Array) => {
+      await page.goto("/");
+      const file = { name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from(bytes) };
+      await page.locator('input[type="file"]').setInputFiles(file);
+      await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
+    };
+    /** The box around everything printed on page 1, in 800px page coordinates. */
+    const printed = () =>
+      page.locator('.page-shell[data-page-index="0"] canvas').evaluate((el: HTMLCanvasElement) => {
+        const { width, height } = el;
+        const { data } = el.getContext("2d")!.getImageData(0, 0, width, height);
+        const box = [Infinity, Infinity, -1, -1];
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] < 128 || Math.min(data[i], data[i + 1], data[i + 2]) > 200) continue;
+          const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)];
+          box[0] = Math.min(box[0], x);
+          box[1] = Math.min(box[1], y);
+          box[2] = Math.max(box[2], x);
+          box[3] = Math.max(box[3], y);
+        }
+        return box.map((n) => (n * 800) / width);
+      });
+
+    // A phone scan: the sheet lies on its side, with the page cropped out of it.
+    const scan = await PDFDocument.create();
+    const sheet = scan.addPage([700, 600]);
+    sheet.setCropBox(40, 60, 600, 480);
+    sheet.setRotation(degrees(own));
+    await open(await scan.save());
+    await pickShape(page, "Rectangle");
+    await drag(page, [100, 300], [300, 380]);
+    await expect(page.locator(".edit-box")).toHaveCount(1);
+
+    await open(await download(page));
+    await expect.poll(async () => (await printed())[2]).toBeGreaterThan(0);
+    const box = await printed();
+    [100, 300, 300, 380].forEach((edge, i) => expect(Math.abs(box[i] - edge)).toBeLessThan(3));
+  });
+}

@@ -17,14 +17,21 @@ import { markDocumentSaved } from "../lib/autosave";
 import { addBookmarkForCurrentPage, showBookmarks } from "../lib/bookmarkActions";
 import { bookmarksForExport } from "../lib/bookmarks";
 import { usePageSelectionStore } from "../store/usePageSelectionStore";
+import { useViewerStore } from "../store/useViewerStore";
 import { formatPageRanges, inVisibleOrder } from "../lib/pageRemap";
 import { usePageStampsUi } from "../store/usePageStampsUi";
 import { defaultFormValues } from "../lib/formFields";
 import { confirmRedactions, redactedSourceFile } from "../lib/redactActions";
 import { blankRedactedTextEdits, excludeRedactedTextEdits } from "../lib/redactGeometry";
 import { newMarkMeta, useCommentsUiStore } from "../store/useCommentsUiStore";
-import { exportCommentsXfdf, importCommentsXfdf, showComments } from "../lib/commentActions";
+import {
+  confirmNotesKept,
+  exportCommentsXfdf,
+  importCommentsXfdf,
+  showComments,
+} from "../lib/commentActions";
 import type { AnnotationMode } from "../lib/annotationExport";
+import { holding } from "../lib/documentHold";
 import { useExportToolsUi } from "../store/useExportToolsUi";
 import type { ImageFormat } from "../lib/pageImages";
 import type { SanitizeOptions } from "../lib/sanitize";
@@ -33,6 +40,8 @@ import type { A11yFixes, A11yReport } from "../lib/accessibility";
 import type { PdfaIssue } from "../lib/pdfa";
 
 /** Which pages an image export covers. "selected" falls back to the current page. */
+const EXPORTING = "The PDF is being exported";
+
 export type PageScope = "all" | "current" | "selected";
 
 /** Callbacks the morphing Download button uses to drive its idle→spinner→check
@@ -76,7 +85,7 @@ async function downloadFiles(files: { name: string; data: Uint8Array }[], zipNam
  * handlers without prop-drilling.
  */
 export function useEditorActions() {
-  /** Pick files to open. Several become one document. */
+  /** Pick files to open (lib/openFiles.ts decides how several are opened). */
   function pickPdf() {
     void pickFiles(OPENABLE_ACCEPT, true).then(openFiles);
   }
@@ -91,9 +100,8 @@ export function useEditorActions() {
     const trimmed = url.trim();
     if (!trimmed) return;
     try {
-      if (await openPdfFromUrl(trimmed)) {
-        useToastStore.getState().addToast("Opened PDF from URL", "success");
-      }
+      await openPdfFromUrl(trimmed);
+      useToastStore.getState().addToast("Opened PDF from URL", "success");
     } catch (err) {
       const reason = err instanceof Error ? err.message : "";
       const msg =
@@ -162,6 +170,23 @@ export function useEditorActions() {
     store.setPageOp(idx, { rotation: current + delta });
   }
 
+  /** Say what was just done, with a button that takes it back. Used instead of
+   * asking first: window.confirm() answers "no" by itself in embedded browsers. */
+  function toastWithUndo(message: string) {
+    const { file, revision } = useEditorStore.getState();
+    const undo = () => {
+      const now = useEditorStore.getState();
+      // Undo takes back the newest change, which may be a later one by now.
+      if (now.file === file && now.revision === revision) now.undo();
+      else {
+        useToastStore
+          .getState()
+          .addToast("There are newer changes. Undo those first, from the top bar.", "info", 5000);
+      }
+    };
+    useToastStore.getState().addToast(message, "info", 8000, { label: "Undo", run: undo });
+  }
+
   function deletePage(pageIndex?: number) {
     const store = useEditorStore.getState();
     if (!store.file) return;
@@ -171,7 +196,53 @@ export function useEditorActions() {
       return;
     }
     store.deletePage(idx);
-    useToastStore.getState().addToast("Page removed from export", "info");
+    toastWithUndo("Page deleted");
+  }
+
+  /** Open the Page size dialog for a page (default: the current one), or for the
+   * pages selected in the page panel. */
+  function openPageSize(pageIndex?: number, scope: "page" | "selected" = "page") {
+    const { file, selectedPageIndex } = useEditorStore.getState();
+    if (!file) return;
+    const page = scope === "selected" ? targetPages()[0] : (pageIndex ?? selectedPageIndex);
+    if (page === undefined) return;
+    usePageSelectionStore.setState({ resizeTarget: { page, scope } });
+  }
+
+  /** Give pages a new size, keeping `page` in view. Resolves to whether it worked. */
+  async function resizePages(
+    pages: number[],
+    size: { width: number; height: number },
+    options: { fit: boolean; keepOrientation?: boolean },
+    page: number,
+  ) {
+    if (!(await useEditorStore.getState().resizePages(pages, size, options))) return false;
+    useViewerStore.setState({ revealPage: page });
+    toastWithUndo(
+      pages.length === 1 ? "Page size changed" : `Size of ${pages.length} pages changed`,
+    );
+    return true;
+  }
+
+  /** Resize a page by dragging its edges on the page itself. */
+  function startPageResize(pageIndex?: number) {
+    const { file, selectedPageIndex, selectEdit, scrollToPage } = useEditorStore.getState();
+    if (!file) return;
+    const page = pageIndex ?? selectedPageIndex;
+    selectEdit(null);
+    scrollToPage?.(page);
+    useViewerStore.setState({ pageTool: { page, kind: "size" } });
+  }
+
+  /** Move a page's edges, leaving its contents in place. Resolves to whether it worked. */
+  async function reframePage(
+    page: number,
+    insets: { top: number; right: number; bottom: number; left: number },
+  ) {
+    if (!(await useEditorStore.getState().reframePage(page, insets))) return false;
+    useViewerStore.setState({ revealPage: page });
+    toastWithUndo("Page size changed");
+    return true;
   }
 
   // --- Signature ---------------------------------------------------------
@@ -237,6 +308,7 @@ export function useEditorActions() {
     // Pending redaction marks: explain once (per document) what the download
     // will contain and let the user back out before any work starts.
     if (!(await confirmRedactions())) return;
+    if (!opts.annotations && !(await confirmNotesKept())) return;
 
     hooks.onStart?.();
     try {
@@ -388,6 +460,7 @@ export function useEditorActions() {
     const { file, edits, revision } = useEditorStore.getState();
     if (!file) return;
     if (!(await confirmRedactions())) return;
+    if (!(await confirmNotesKept())) return;
 
     hooks.onStart?.();
     try {
@@ -544,9 +617,7 @@ export function useEditorActions() {
     }
     useEditorStore.getState().deletePages(pages);
     usePageSelectionStore.getState().clearSelection();
-    useToastStore
-      .getState()
-      .addToast(pages.length === 1 ? "Page deleted" : `${pages.length} pages deleted`, "info");
+    toastWithUndo(pages.length === 1 ? "Page deleted" : `${pages.length} pages deleted`);
   }
 
   async function duplicateSelectedPages() {
@@ -596,6 +667,7 @@ export function useEditorActions() {
     // Extracted pages carry the same edits as a full download, so pending
     // redaction marks must be applied (and confirmed) here too.
     if (!(await confirmRedactions())) return;
+    if (!(await confirmNotesKept())) return;
     try {
       const { exportRedactedPdf } = await import("../lib/redact");
       const { bytes, warnings } = await exportRedactedPdf(file, edits, exportOptions(pages));
@@ -839,6 +911,7 @@ export function useEditorActions() {
     const { file, edits } = useEditorStore.getState();
     if (!file) return null;
     if (!(await confirmRedactions())) return null;
+    if (!opts.flatten && !(await confirmNotesKept())) return null;
     const { exportRedactedPdf } = await import("../lib/redact");
     let decrypted = false;
     const { bytes, warnings } = await exportRedactedPdf(file, edits, {
@@ -1034,20 +1107,20 @@ export function useEditorActions() {
     openProtectDialog,
     openHeaderFooter,
     openWatermark,
-    downloadPdf,
-    downloadPdfFlattened,
-    downloadPdfWithComments,
-    downloadPdfCommentsFlattened,
+    downloadPdf: holding(EXPORTING, downloadPdf),
+    downloadPdfFlattened: holding(EXPORTING, downloadPdfFlattened),
+    downloadPdfWithComments: holding(EXPORTING, downloadPdfWithComments),
+    downloadPdfCommentsFlattened: holding(EXPORTING, downloadPdfCommentsFlattened),
     showComments,
     importXfdf,
     exportXfdf: exportCommentsXfdf,
     resetForm,
-    downloadDocx,
-    downloadCsv,
-    compressPdf,
-    protectPdf,
+    downloadDocx: holding(EXPORTING, downloadDocx),
+    downloadCsv: holding(EXPORTING, downloadCsv),
+    compressPdf: holding(EXPORTING, compressPdf),
+    protectPdf: holding(EXPORTING, protectPdf),
     openCombine,
-    splitPdf,
+    splitPdf: holding(EXPORTING, splitPdf),
     addPages,
     addBookmark: addBookmarkForCurrentPage,
     showBookmarks,
@@ -1057,22 +1130,26 @@ export function useEditorActions() {
     deleteSelectedPages,
     duplicateSelectedPages,
     insertBlankAfterSelection,
+    openPageSize,
+    resizePages,
+    startPageResize,
+    reframePage,
     openExtractDialog,
     openReplaceDialog,
-    extractSelectedPages,
+    extractSelectedPages: holding(EXPORTING, extractSelectedPages),
     replaceSelectedPages,
     openExportPageImages,
     openSaveEmbeddedImages,
     openRemoveHiddenInfo,
-    exportPagesAsImages,
-    saveEmbeddedImages,
-    removeHiddenInfo,
+    exportPagesAsImages: holding(EXPORTING, exportPagesAsImages),
+    saveEmbeddedImages: holding(EXPORTING, saveEmbeddedImages),
+    removeHiddenInfo: holding(EXPORTING, removeHiddenInfo),
     openPrintLayout,
     openAccessibilityCheck,
     openPdfaExport,
-    exportPrintLayout,
-    runAccessibilityCheck,
-    downloadAccessibleCopy,
-    exportPdfA,
+    exportPrintLayout: holding(EXPORTING, exportPrintLayout),
+    runAccessibilityCheck: holding("Accessibility is being checked", runAccessibilityCheck),
+    downloadAccessibleCopy: holding(EXPORTING, downloadAccessibleCopy),
+    exportPdfA: holding(EXPORTING, exportPdfA),
   };
 }

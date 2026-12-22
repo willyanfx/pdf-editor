@@ -15,6 +15,8 @@ type PageSelectionState = {
   anchor: number | null;
   extractDialogOpen: boolean;
   replaceDialogOpen: boolean;
+  /** The page the Page size dialog was opened for, and the pages it starts with. */
+  resizeTarget: { page: number; scope: "page" | "selected" } | null;
   setSelection: (selected: number[], anchor?: number | null) => void;
   clearSelection: () => void;
   setExtractDialogOpen: (open: boolean) => void;
@@ -26,6 +28,7 @@ export const usePageSelectionStore = create<PageSelectionState>()((set) => ({
   anchor: null,
   extractDialogOpen: false,
   replaceDialogOpen: false,
+  resizeTarget: null,
   setSelection: (selected, anchor) =>
     set((s) => ({ selected, anchor: anchor === undefined ? s.anchor : anchor })),
   clearSelection: () => set({ selected: [], anchor: null }),
@@ -44,6 +47,7 @@ useEditorStore.subscribe((state, prev) => {
       anchor: null,
       extractDialogOpen: false,
       replaceDialogOpen: false,
+      resizeTarget: null,
     });
   }
 });

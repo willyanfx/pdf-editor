@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { pointerOnPage } from "../lib/layerPointer";
 import { useEditorStore } from "../store/useEditorStore";
 import { newMarkMeta, useCommentsUiStore } from "../store/useCommentsUiStore";
 import { VIEWER_WIDTH } from "../lib/pdfGeometry";
@@ -9,6 +10,9 @@ type Props = {
 };
 
 type DragRect = { x: number; y: number; width: number; height: number };
+
+/** Side of a sticky note's pin. */
+const NOTE_SIZE = 20;
 
 /** Modes that drag out a band (text markup), vs. single-click placements. */
 type BandMode = "highlight" | "underline" | "strikeout";
@@ -23,7 +27,7 @@ export function AnnotateLayer({ pageIndex }: Props) {
   const mode = useEditorStore((s) => s.mode);
   const addEdit = useEditorStore((s) => s.addEdit);
   const setMode = useEditorStore((s) => s.setMode);
-  const zoom = useEditorStore((s) => s.zoom);
+  const setPendingFocus = useEditorStore((s) => s.setPendingFocus);
   const stampId = useCommentsUiStore((s) => s.stampId);
 
   const layerRef = useRef<HTMLDivElement | null>(null);
@@ -34,10 +38,7 @@ export function AnnotateLayer({ pageIndex }: Props) {
   if (!isBand && mode !== "comment" && mode !== "stamp") return null;
 
   function pointIn(e: React.PointerEvent): { x: number; y: number } {
-    // getBoundingClientRect() reports post-CSS-transform (zoomed) pixels; divide
-    // by zoom so markup is stored in unscaled VIEWER_WIDTH space.
-    const bounds = layerRef.current!.getBoundingClientRect();
-    return { x: (e.clientX - bounds.left) / zoom, y: (e.clientY - bounds.top) / zoom };
+    return pointerOnPage(e, layerRef.current!, pageIndex);
   }
 
   function placeStamp(region: DragRect | null, at: { x: number; y: number }) {
@@ -68,31 +69,32 @@ export function AnnotateLayer({ pageIndex }: Props) {
     e.stopPropagation();
     layerRef.current?.setPointerCapture(e.pointerId);
     const p = pointIn(e);
-
-    if (mode === "comment") {
-      addEdit({
-        id: crypto.randomUUID(),
-        type: "comment",
-        pageIndex,
-        x: p.x,
-        y: p.y,
-        width: 20,
-        height: 20,
-        text: "",
-        color: ANNOTATION_COLOR.comment,
-        ...newMarkMeta(),
-      });
-      setMode("select");
-      return;
-    }
-
     startRef.current = p;
-    setRect({ x: p.x, y: p.y, width: 0, height: 0 });
+    if (mode !== "comment") setRect({ x: p.x, y: p.y, width: 0, height: 0 });
+  }
+
+  /** Drop a sticky note and put the cursor in it, ready to type. */
+  function placeNote(at: { x: number; y: number }) {
+    const id = crypto.randomUUID();
+    addEdit({
+      id,
+      type: "comment",
+      pageIndex,
+      x: Math.min(Math.max(0, at.x), VIEWER_WIDTH - NOTE_SIZE),
+      y: Math.max(0, at.y),
+      width: NOTE_SIZE,
+      height: NOTE_SIZE,
+      text: "",
+      color: ANNOTATION_COLOR.comment,
+      ...newMarkMeta(),
+    });
+    setPendingFocus({ editId: id, caretOffset: 0 });
+    setMode("select");
   }
 
   function onPointerMove(e: React.PointerEvent) {
     const start = startRef.current;
-    if (!start) return;
+    if (!start || mode === "comment") return;
     const p = pointIn(e);
     setRect({
       x: Math.min(start.x, p.x),
@@ -109,6 +111,12 @@ export function AnnotateLayer({ pageIndex }: Props) {
     setRect(null);
     if (!start) return;
 
+    // On release, not on press: the rest of the press would take the focus
+    // straight back out of the new note.
+    if (mode === "comment") {
+      placeNote(start);
+      return;
+    }
     if (mode === "stamp") {
       placeStamp(region, pointIn(e));
       return;

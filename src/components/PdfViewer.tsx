@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Document, Page } from "react-pdf";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import {
   Combine,
   FileInput,
@@ -97,6 +97,7 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
   const pageLayout = useViewerStore((s) => s.pageLayout);
   const coverPage = useViewerStore((s) => s.coverPage);
   const layerVersion = useViewerStore((s) => s.layerVersion);
+  const toolPage = useViewerStore((s) => s.pageTool?.page);
 
   // Per-page pdf.js page proxies (for text extraction) and canvas refs (for
   // background-color sampling). Stored outside React state to avoid re-renders.
@@ -126,6 +127,16 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
   // previous file is never handed to the form sync while the next one loads.
   const [loadedPdf, setLoadedPdf] = useState<{ file: File; pdf: PDFDocumentProxy } | null>(null);
   const currentPdf = loadedPdf && loadedPdf.file === file ? loadedPdf.pdf : null;
+  // The same File comes back when its tab does, by then with a new pdf.js document,
+  // so the tags alone can't tell its old proxies apart: drop them on leaving it.
+  useLayoutEffect(
+    () => () => {
+      pagesRef.current.clear();
+      setLoadedPdf(null);
+      useViewerStore.setState({ pageTool: null });
+    },
+    [file],
+  );
   useFormFieldSync(currentPdf, scrollRef);
 
   // What the document carries (attachments, layers) feeds the sidebar. Reset
@@ -159,6 +170,16 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
     [pageHeights],
   );
 
+  // Turned by a quarter, a page is as tall as it was wide.
+  const turned = useMemo(
+    () => new Set(pageOps.filter((op) => op.rotation % 180 !== 0).map((op) => op.pageIndex)),
+    [pageOps],
+  );
+  const shownHeightOf = useCallback(
+    (pageIndex: number) => (turned.has(pageIndex) ? VIEWER_WIDTH : pageHeightOf(pageIndex)),
+    [turned, pageHeightOf],
+  );
+
   // The stage scrolls in rows: one page each, or two side by side. Pages the
   // organizer removed aren't in any row, so neighbours close ranks.
   const rows = useMemo(
@@ -166,17 +187,14 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
     [numPages, pageOrder, pageLayout, coverPage],
   );
   const columns = pageLayout === "two" ? 2 : 1;
-  // A page turned a quarter-turn is as wide as it is tall, which would spill into
-  // its neighbour across the narrow gutter; in two-page view every column is wide
-  // enough for the widest rotated page, and pages sit centred in their column.
-  const columnWidth = useMemo(() => {
-    if (pageLayout !== "two") return VIEWER_WIDTH;
-    let widest = VIEWER_WIDTH;
-    for (const op of pageOps) {
-      if (Math.abs(op.rotation) % 180 === 90) widest = Math.max(widest, pageHeightOf(op.pageIndex));
-    }
-    return Math.ceil(widest);
-  }, [pageLayout, pageOps, pageHeightOf]);
+  // A page turned a quarter-turn is as wide as it was tall, which would spill into
+  // its neighbour across the narrow gutter, or off the stage's left edge where it
+  // can't be scrolled to. Columns are wide enough for the widest one, and pages sit
+  // centred in their column.
+  const columnWidth = useMemo(
+    () => Math.ceil(Math.max(VIEWER_WIDTH, ...[...turned].map(pageHeightOf))),
+    [turned, pageHeightOf],
+  );
   const contentWidth = rowContentWidth(columns, columnWidth, COLUMN_GAP);
 
   // The virtualizer works in real (on-screen) pixels — the units the scroll
@@ -184,15 +202,29 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
   // otherwise a CSS transform on the spacer. Pages are positioned at start/zoom
   // inside that scaled spacer.
   const estimateSize = useCallback(
-    (rowIndex: number) => (rowHeight(rows[rowIndex] ?? [], pageHeightOf) + PAGE_GAP) * zoom,
-    [rows, pageHeightOf, zoom],
+    (rowIndex: number) => (rowHeight(rows[rowIndex] ?? [], shownHeightOf) + PAGE_GAP) * zoom,
+    [rows, shownHeightOf, zoom],
   );
 
+  const toolRow = toolPage === undefined ? -1 : rowIndexOfPage(rows, toolPage);
+  // The page went away (deleted, say) with its tool open.
+  useEffect(() => {
+    if (toolPage !== undefined && toolRow < 0) useViewerStore.setState({ pageTool: null });
+  }, [toolPage, toolRow]);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize,
     overscan: OVERSCAN,
+    // A page being cropped or resized stays mounted when it is scrolled away.
+    rangeExtractor: useCallback(
+      (range: Range) => {
+        const shown = defaultRangeExtractor(range);
+        if (toolRow < 0 || shown.includes(toolRow)) return shown;
+        return [...shown, toolRow].sort((a, b) => a - b);
+      },
+      [toolRow],
+    ),
   });
 
   // Re-measure when real heights arrive, the rows regroup or zoom changes so offsets
@@ -200,7 +232,7 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
   // its own). A layout effect, so a zoom step never paints with the old offsets.
   useLayoutEffect(() => {
     virtualizer.measure();
-  }, [virtualizer, rows, pageHeights, zoom]);
+  }, [virtualizer, rows, shownHeightOf, zoom]);
 
   // Let the top bar's page nav jump to any page, even an unmounted one.
   useEffect(() => {
@@ -373,7 +405,7 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
         // observer.
         const state = useEditorStore.getState();
         const row = rows[rowIndexOfPage(rows, state.selectedPageIndex)];
-        const pageH = row ? rowHeight(row, pageHeightOf) : ESTIMATED_PAGE_HEIGHT;
+        const pageH = row ? rowHeight(row, shownHeightOf) : ESTIMATED_PAGE_HEIGHT;
         if (pageH > 0) next = Math.min(fitWidth, availH / pageH);
       }
       useEditorStore.setState({ zoom: clampZoom(next) });
@@ -387,7 +419,7 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
     // getState(), so the observer needn't re-subscribe on every scroll. We keep
     // pageHeights so a late page measurement re-fits fit-page, and rows/contentWidth
     // so a layout switch re-fits.
-  }, [zoomPreset, pageHeights, rows, contentWidth, pageHeightOf]);
+  }, [zoomPreset, pageHeights, rows, contentWidth, shownHeightOf]);
 
   // Whole-page OCR: the toolbar sets ocrRequestPageIndex; we own the page
   // canvases, so we run the recognition here and clear the request when done.
@@ -590,7 +622,7 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
           </span>
           <span className="dropzone-title">Drop files here</span>
           <span className="dropzone-sub">
-            PDF, Word, Excel, HTML or images. Several files become one document.
+            PDF, Word, Excel, HTML or images. Each file opens in its own tab.
           </span>
           <span className="dropzone-cta">Select files</span>
         </button>
@@ -692,12 +724,13 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
                 const op = pageOps.find((o) => o.pageIndex === index);
                 const rotation = op?.rotation ? ((op.rotation % 360) + 360) % 360 : 0;
                 // Preview crop by clipping the page-shell to the kept region.
-                const clip = op?.crop
-                  ? `inset(${op.crop.top}px ${op.crop.right}px ${op.crop.bottom}px ${op.crop.left}px)`
-                  : undefined;
+                const clip =
+                  op?.crop && toolPage !== index
+                    ? `inset(${op.crop.top}px ${op.crop.right}px ${op.crop.bottom}px ${op.crop.left}px)`
+                    : undefined;
                 return (
                   <div
-                    className="page-shell"
+                    className={`page-shell${toolPage === index ? " has-tool" : ""}`}
                     key={index}
                     data-page-index={index}
                     data-index={index}
@@ -710,7 +743,9 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
                       // taller partner, so rows never overlap.
                       height: pageHeightOf(index),
                       width: VIEWER_WIDTH,
-                      transform: `translateY(${item.start / zoom}px)`,
+                      // The page turns about its centre, which has to be the
+                      // middle of the room the turned page takes.
+                      transform: `translateY(${item.start / zoom + (shownHeightOf(index) - pageHeightOf(index)) / 2}px)`,
                     }}
                     onMouseDown={() => {
                       setSelectedPageIndex(index);
@@ -769,7 +804,11 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
                       <EditableLayer pageIndex={index} />
                       <PageStampsLayer pageIndex={index} page={getPage(index)} />
                     </div>
-                    <PageActionsBar pageIndex={index} pageHeight={pageHeightOf(index)} />
+                    <PageActionsBar
+                      pageIndex={index}
+                      pageHeight={pageHeightOf(index)}
+                      pageWidthPt={getPage(index)?.getViewport({ scale: 1 }).width ?? null}
+                    />
                   </div>
                 );
               }),

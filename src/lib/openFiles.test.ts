@@ -10,7 +10,10 @@ vi.mock("./imageFile", async (original) => ({
 
 import { useChoiceStore } from "../store/useChoiceStore";
 import { isDocumentDirty, useEditorStore } from "../store/useEditorStore";
+import { usePreferencesStore } from "../store/usePreferencesStore";
+import { useTabsStore } from "../store/useTabsStore";
 import { useToastStore } from "../store/useToastStore";
+import { __resetTabs, switchTab } from "./tabs";
 import {
   addImageDataUrl,
   addImages,
@@ -51,23 +54,46 @@ async function answer(id: string | null): Promise<string[]> {
   return options.map((o) => o.id);
 }
 
+const tabNames = () => useTabsStore.getState().tabs.map((t) => t.name);
+
 beforeEach(() => {
+  __resetTabs();
+  usePreferencesStore.setState({ openSeveral: "ask" });
   useEditorStore.setState({ file: null, edits: [], _past: [], _future: [], numPages: 0 });
   useToastStore.setState({ toasts: [] });
 });
 afterEach(() => useChoiceStore.setState({ pending: null }));
 
-test("several files dropped with nothing open become one document, in order", async () => {
-  await dropFiles([await pdf("a.pdf", [101, 102]), await pdf("b.pdf", [201])], null);
-  expect(store().file?.name).toBe("Combined.pdf");
+test("several files can become one document, in order", async () => {
+  const dropped = dropFiles([await pdf("a.pdf", [101, 102]), await pdf("b.pdf", [201])], null);
+  expect(await answer("combine")).toEqual(["tabs", "combine"]);
+  await dropped;
+  expect(tabNames()).toEqual(["Combined.pdf"]);
   expect(await shownWidths()).toEqual([101, 102, 201]);
+  expect(isDocumentDirty()).toBe(true);
 });
 
-test("a dropped PDF never replaces the open document without asking", async () => {
-  const mine = await pdf("mine.pdf", [100]);
-  open(mine, 1);
+test("several files can open in a tab each, and Settings can skip the question", async () => {
+  usePreferencesStore.setState({ openSeveral: "tabs" });
+  await openFiles([await pdf("a.pdf", [101]), await pdf("b.pdf", [201])]);
+  expect(tabNames()).toEqual(["a.pdf", "b.pdf"]);
+  expect(await shownWidths()).toEqual([201]);
+});
+
+test("backing out of the question opens nothing", async () => {
+  const opening = openFiles([await pdf("a.pdf", [101]), await pdf("b.pdf", [201])]);
+  await answer(null);
+  await opening;
+  expect(tabNames()).toEqual([]);
+  expect(store().file).toBeNull();
+});
+
+test("a PDF dropped on an open document opens beside it or adds its pages", async () => {
+  await openFiles([await pdf("mine.pdf", [100])]);
+  store().setNumPages(1);
+  const mine = store().file;
   const dropped = dropFiles([await pdf("other.pdf", [200])], null);
-  expect(await answer(null)).toEqual(["add", "open"]);
+  expect(await answer(null)).toEqual(["open", "add"]);
   await dropped;
   expect(store().file).toBe(mine);
 
@@ -75,32 +101,68 @@ test("a dropped PDF never replaces the open document without asking", async () =
   await answer("add");
   await again;
   expect(await shownWidths()).toEqual([100, 200]);
+  expect(tabNames()).toEqual(["mine.pdf"]);
+
+  const third = dropFiles([await pdf("third.pdf", [300])], null);
+  await answer("open");
+  await third;
+  expect(tabNames()).toEqual(["mine.pdf", "third.pdf"]);
+  expect(await shownWidths()).toEqual([300]);
 });
 
-test("opening a file over undownloaded changes asks first, and only then", async () => {
-  const mine = await pdf("mine.pdf", [100]);
-  open(mine, 1);
-  await openFiles([await pdf("clean.pdf", [200])]);
-  expect(store().file?.name).toBe("clean.pdf");
-
+test("opening a file leaves undownloaded changes safe in their own tab", async () => {
+  await openFiles([await pdf("mine.pdf", [100])]);
   store().setNumPages(1);
   store().rotatePages([0], 90);
-  const opening = openFiles([mine]);
-  await answer(null);
-  await opening;
+  await openFiles([await pdf("clean.pdf", [200])]);
   expect(store().file?.name).toBe("clean.pdf");
+  expect(store().pageOps).toEqual([]);
+
+  switchTab(useTabsStore.getState().tabs[0].id);
+  expect(store().pageOps).toEqual([{ pageIndex: 0, rotation: 90 }]);
+  expect(isDocumentDirty()).toBe(true);
 });
 
 test("one dropped image lands where it was dropped, in proportion", async () => {
   open(await pdf("mine.pdf", [100]), 1);
-  await dropFiles([image("one.png")], { pageIndex: 0, x: 400, y: 500, pageHeight: 1000 });
+  const dropped = dropFiles([image("one.png")], {
+    pageIndex: 0,
+    x: 400,
+    y: 500,
+    pageHeight: 1000,
+  });
+  expect(await answer("place")).toEqual(["place", "pages"]);
+  await dropped;
   expect(store().edits).toMatchObject([{ type: "image", x: 200, y: 400, width: 400, height: 200 }]);
+});
+
+test("dropped images can become pages after the page they were dropped on", async () => {
+  open(await pdf("mine.pdf", [100, 200]), 2);
+  store().setPageOrder([1, 0]);
+  const { insertPages } = store();
+  const insert = vi.fn(async () => null);
+  useEditorStore.setState({ insertPages: insert });
+  try {
+    const onPage = { pageIndex: 1, x: 400, y: 500, pageHeight: 1000 };
+    for (const [point, position] of [
+      [onPage, 1],
+      [null, 2],
+    ] as const) {
+      const dropped = dropFiles([image("one.png")], point);
+      await answer("pages");
+      await dropped;
+      expect(insert).toHaveBeenLastCalledWith(expect.anything(), position, undefined);
+    }
+  } finally {
+    useEditorStore.setState({ insertPages });
+  }
+  expect(store().edits).toEqual([]);
 });
 
 test("several images on an open document can all be placed, none hiding another", async () => {
   open(await pdf("mine.pdf", [100]), 1);
   const dropped = dropFiles([image("one.png"), image("two.png"), image("three.png")], null);
-  expect(await answer("place")).toEqual(["pages", "place"]);
+  expect(await answer("place")).toEqual(["place", "pages"]);
   await dropped;
   expect(new Set(store().edits.map((e) => `${e.x},${e.y}`)).size).toBe(3);
   store().undo();
@@ -160,21 +222,6 @@ test("a new combination that fails says so, and one that works counts as unsaved
 
   expect(await combineAsNew([good, await pdf("b.pdf", [201])])).toBe(true);
   expect(isDocumentDirty()).toBe(true);
-});
-
-test("changes made while files are being combined are not replaced without asking", async () => {
-  const mine = await pdf("mine.pdf", [100]);
-  open(mine, 1);
-  const files = [await pdf("a.pdf", [101]), await pdf("b.pdf", [201])];
-  // Edit as soon as the progress toast shows the work is under way.
-  const stop = useToastStore.subscribe(() => {
-    stop();
-    store().rotatePages([0], 90);
-  });
-  const combining = openFiles(files);
-  await answer(null);
-  await combining;
-  expect(store().file).toBe(mine);
 });
 
 test("images and pages are recognized by type when the name doesn't say", () => {

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { TopBar } from "./components/TopBar";
+import { TopBar, type DownloadState } from "./components/TopBar";
+import { TabStrip, useTabStripShown } from "./components/TabStrip";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { ToolRail } from "./components/ToolRail";
 import { ToolHint } from "./components/ToolHint";
 import { PdfViewer } from "./components/PdfViewer";
@@ -16,6 +18,7 @@ import { ExportToolsDialogs } from "./components/ExportToolsDialogs";
 import { ProtectDialog } from "./components/ProtectDialog";
 import { PageStampsDialogs } from "./components/PageStampsDialogs";
 import { PasswordModal } from "./components/PasswordModal";
+import { PageSizeDialog } from "./components/PageSizeDialog";
 import { ExtractPagesDialog, ReplacePagesDialog } from "./components/PageSelectionDialogs";
 import { FindBar } from "./components/FindBar";
 import { ChoiceDialog } from "./components/ChoiceDialog";
@@ -23,15 +26,20 @@ import { CombineDialog } from "./components/CombineDialog";
 import { RecoveryBanner } from "./components/RecoveryBanner";
 import { FullscreenHint } from "./components/FullscreenHint";
 import { useViewerStore } from "./store/useViewerStore";
-import { toggleFullscreen, watchFullscreen } from "./lib/fullscreen";
-import { isDocumentDirty, useEditorStore } from "./store/useEditorStore";
+import { watchFullscreen } from "./lib/fullscreen";
+import { useEditorStore } from "./store/useEditorStore";
 import { RedactSearchDialog } from "./components/RedactSearchDialog";
 import { RedactConfirmDialog } from "./components/RedactConfirmDialog";
 import { dropFiles } from "./lib/openFiles";
 import { pointOnPage, type PagePoint } from "./lib/imagePlacement";
 import { checkForRecovery, startAutosave } from "./lib/autosave";
-import { addBookmarkForCurrentPage } from "./lib/bookmarkActions";
+import { shortcutFor, type ShortcutContext } from "./lib/shortcuts";
+import { hasUnsavedTabs } from "./lib/tabs";
+import { useEditorActions } from "./hooks/useEditorActions";
 import { useBookmarksUiStore } from "./store/useBookmarksUiStore";
+
+/** Shortcuts that keep going while their key is held down. */
+const REPEATABLE = new Set(["undo", "redo", "zoom-in", "zoom-out", "note-next", "note-previous"]);
 
 /** Where on a page a drop landed, or null when it wasn't on one. */
 function pagePointOf(e: React.DragEvent): PagePoint | null {
@@ -56,97 +64,74 @@ export default function App() {
   const [findOpen, setFindOpen] = useState(false);
   const [findFocus, setFindFocus] = useState(0);
   const fullscreen = useViewerStore((s) => s.fullscreen);
+  const tabsShown = useTabStripShown();
   const hasDocument = useEditorStore((s) => s.file !== null);
 
   function hasFiles(e: React.DragEvent) {
     return Array.from(e.dataTransfer.types).includes("Files");
   }
 
-  // Global keyboard handling: ⌘K palette, tool shortcuts, and the Adobe-style
-  // nudge/delete for the selected edit.
+  const actions = useEditorActions();
+  const [downloadState, setDownloadState] = useState<DownloadState>("idle");
+
+  /** The Download button and its shortcut. */
+  function download() {
+    if (downloadState === "exporting") return;
+    void actions.downloadPdf({
+      onStart: () => setDownloadState("exporting"),
+      onSuccess: () => {
+        setDownloadState("done");
+        setTimeout(() => setDownloadState("idle"), 1500);
+      },
+      onError: () => setDownloadState("idle"),
+    });
+  }
+
+  const shortcutContext: ShortcutContext = {
+    actions,
+    download,
+    togglePalette: () => setPaletteOpen((open) => !open),
+    toggleFind: () => setFindOpen((open) => !open),
+  };
+  // Read through a ref so the listener below is attached once.
+  const shortcutContextRef = useRef(shortcutContext);
+  shortcutContextRef.current = shortcutContext;
+
+  // Global keyboard handling: the table in lib/shortcuts.ts, then Escape and the
+  // Adobe-style nudge/delete for the selected edit.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       const typing =
-        target &&
+        !!target &&
         (target.tagName === "TEXTAREA" ||
           target.tagName === "INPUT" ||
           // Form dropdowns/list boxes use type-ahead and arrow keys.
           target.tagName === "SELECT" ||
           target.isContentEditable);
+      const store = useEditorStore.getState();
 
-      // ⌘K / Ctrl+K opens the command palette from anywhere (even while typing).
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      const shortcut = shortcutFor(e, { typing, hasDocument: store.file !== null });
+      // An open dialog has the keyboard to itself, so nothing changes behind it.
+      const dialog = document.querySelector('[aria-modal="true"]');
+      if (dialog) {
+        const closesPalette = shortcut?.id === "palette" && dialog.classList.contains("palette");
+        // Keep the browser's own Save and Open away even when ours can't run.
+        if (closesPalette || shortcut?.group === "File") e.preventDefault();
+        if (closesPalette) shortcut.run?.(shortcutContextRef.current);
+        return;
+      }
+      if (shortcut) {
         e.preventDefault();
-        setPaletteOpen((open) => !open);
+        // A held key repeats; only zooming, undoing and stepping should.
+        if (!e.repeat || REPEATABLE.has(shortcut.id)) shortcut.run?.(shortcutContextRef.current);
         return;
       }
 
-      // Undo / Redo — only when NOT in a text field; let the browser's native
-      // undo/redo win inside contentEditable and input elements.
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") {
-        if (typing) return; // native browser undo/redo handles contentEditable and inputs
-        e.preventDefault();
-        if (e.shiftKey) {
-          useEditorStore.getState().redo();
-        } else {
-          useEditorStore.getState().undo();
-        }
-        return;
-      }
-      // Ctrl+Y as alternate redo (Windows convention).
-      if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "y") {
-        if (typing) return;
-        e.preventDefault();
-        useEditorStore.getState().redo();
-        return;
-      }
-
-      // The remaining shortcuts must not hijack keystrokes inside text fields
-      // (the page-jump input, find box, comment textareas, rich-text editor).
+      // The rest must not hijack keystrokes inside text fields (the page-jump
+      // input, find box, comment textareas, rich-text editor).
       if (typing) return;
-
-      // ⌘F / Ctrl+F toggles find-in-page (only with a doc open). Close the
-      // palette first so its focus trap doesn't swallow keys meant for FindBar.
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
-        if (useEditorStore.getState().file) {
-          e.preventDefault();
-          setPaletteOpen(false);
-          setFindOpen((v) => !v);
-          return;
-        }
-      }
-
-      // ⌘B / Ctrl+B bookmarks the current page (inside text fields it stays bold).
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") {
-        if (useEditorStore.getState().file) {
-          e.preventDefault();
-          addBookmarkForCurrentPage();
-          return;
-        }
-      }
-
-      // ⌘/Ctrl + +/-/0 zoom (the browser-PDF-viewer convention). These clear any
-      // active fit preset via the store's manual zoom actions.
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && useEditorStore.getState().file) {
-        const store = useEditorStore.getState();
-        // "=" is the unshifted "+" key; accept both, plus the numpad variants.
-        if (e.key === "=" || e.key === "+") {
-          e.preventDefault();
-          store.zoomIn();
-          return;
-        }
-        if (e.key === "-" || e.key === "_") {
-          e.preventDefault();
-          store.zoomOut();
-          return;
-        }
-        if (e.key === "0") {
-          e.preventDefault();
-          store.resetZoom();
-          return;
-        }
-      }
 
       // Escape steps back: deselect the selected edit, else leave the active tool.
       // Deferred so overlays that own Escape (a polygon in progress, popovers,
@@ -161,86 +146,17 @@ export default function App() {
         return;
       }
 
-      const store = useEditorStore.getState();
-
-      // Single-key tool shortcuts (only when a file is open and not typing).
-      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && store.file) {
-        const k = e.key.toLowerCase();
-        if (k === "v") {
-          e.preventDefault();
-          store.setMode("select");
-          return;
-        }
-        if (k === "e") {
-          e.preventDefault();
-          store.setMode("editText");
-          return;
-        }
-        if (k === "t") {
-          e.preventDefault();
-          store.setMode("addText");
-          return;
-        }
-        if (k === "h") {
-          e.preventDefault();
-          store.setMode("highlight");
-          return;
-        }
-        if (k === "u") {
-          e.preventDefault();
-          store.setMode("underline");
-          return;
-        }
-        if (k === "s") {
-          e.preventDefault();
-          store.setMode("strikeout");
-          return;
-        }
-        if (k === "c") {
-          e.preventDefault();
-          store.setMode("comment");
-          return;
-        }
-        if (k === "d") {
-          e.preventDefault();
-          store.setMode("ink");
-          return;
-        }
-        if (k === "r") {
-          e.preventDefault();
-          store.setMode("redact");
-          return;
-        }
-        if (k === "f") {
-          e.preventDefault();
-          void toggleFullscreen();
-          return;
-        }
-        if (k === "w") {
-          e.preventDefault();
-          store.setZoomPreset("fit-width");
-          return;
-        }
-        if (k === "p") {
-          e.preventDefault();
-          store.setZoomPreset("fit-page");
-          return;
-        }
-      }
-
       // Nudge / delete the selected edit.
       const { selectedEditId, edits, updateEdit, deleteEdit } = store;
       if (!selectedEditId) return;
       const edit = edits.find((ed) => ed.id === selectedEditId);
       if (!edit) return;
 
-      if (!typing && (e.key === "Delete" || e.key === "Backspace")) {
+      if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         deleteEdit(selectedEditId);
         return;
       }
-
-      if (typing) return; // don't hijack arrows while editing text
 
       const step = e.shiftKey ? 10 : 1;
       if (e.key === "ArrowLeft") updateEdit(selectedEditId, { x: edit.x - step });
@@ -274,11 +190,11 @@ export default function App() {
     [],
   );
 
-  // Warn before leaving if the open document has changed since it was opened or
-  // last downloaded (autosave is a safety net, not a substitute for exporting).
+  // Warn before leaving if a document in any tab has changed since it was opened
+  // or last downloaded (autosave is a safety net, not a substitute for exporting).
   useEffect(() => {
     function onBeforeUnload(e: BeforeUnloadEvent) {
-      if (isDocumentDirty()) {
+      if (hasUnsavedTabs()) {
         e.preventDefault();
         // Legacy requirement for some browsers to show the prompt.
         e.returnValue = "";
@@ -319,6 +235,8 @@ export default function App() {
       }}
     >
       <TopBar
+        downloadState={downloadState}
+        onDownload={download}
         onOpenPalette={() => setPaletteOpen(true)}
         onFind={() => {
           setPaletteOpen(false);
@@ -326,6 +244,7 @@ export default function App() {
           setFindFocus((n) => n + 1);
         }}
       />
+      {tabsShown && <TabStrip onOpen={actions.pickPdf} />}
       <ToolRail onTogglePages={() => setPagesOpen((v) => !v)} pagesActive={pagesOpen} />
       <PdfViewer pagePanelOpen={pagesOpen} />
       <ToolHint />
@@ -348,8 +267,10 @@ export default function App() {
       {fullscreen && <FullscreenHint />}
       <ExtractPagesDialog />
       <ReplacePagesDialog />
+      <PageSizeDialog />
       <RedactSearchDialog />
       <RedactConfirmDialog />
+      <SettingsDialog />
 
       {findOpen && <FindBar onClose={() => setFindOpen(false)} focusRequest={findFocus} />}
       {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
@@ -359,7 +280,7 @@ export default function App() {
           <div className="drop-overlay-card">
             {hasDocument
               ? "Drop images on a page to place them, or files in the Pages panel to add pages there"
-              : "Drop files to open them. Several become one document."}
+              : "Drop files to open them. Several images become one document."}
           </div>
         </div>
       )}

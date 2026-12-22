@@ -1,23 +1,25 @@
 import { useState } from "react";
 import { Lock } from "lucide-react";
 import { useEditorStore } from "../store/useEditorStore";
+import { closeTab } from "../lib/tabs";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 
 /**
  * In-app unlock prompt for password-protected PDFs, replacing pdf.js's native
  * window.prompt(). Shown whenever an encrypted document needs a password (first
  * open) or rejects one (retry). Submitting stores the password and re-keys the
- * viewer's <Document> so the document reloads decrypted. There's no cancel: the
- * only ways out are a correct password or opening a different file — a half-open
- * encrypted document has nothing to show.
+ * viewer's <Document> so the document reloads decrypted. Without
+ * the password there is nothing to show, so cancelling closes the document.
  */
 export function PasswordModal() {
   const prompt = useEditorStore((s) => s.passwordPrompt);
   const submitPassword = useEditorStore((s) => s.submitPassword);
   const [password, setPassword] = useState("");
-  // The prompt can't be dismissed without a password, so the focus trap's close
-  // handler is a no-op (Escape shouldn't strand the user on a blank document).
-  const trapRef = useFocusTrap<HTMLDivElement>(prompt != null, () => {});
+  const cancel = () => {
+    setPassword("");
+    void closeTab();
+  };
+  const trapRef = useFocusTrap<HTMLDivElement>(prompt != null, cancel);
 
   if (!prompt) return null;
 
@@ -61,6 +63,9 @@ export function PasswordModal() {
           autoFocus
         />
         <div className="sig-actions">
+          <button type="button" className="sig-cancel" onClick={cancel}>
+            Cancel
+          </button>
           <button type="button" className="sig-insert" onClick={submit} disabled={!password}>
             Unlock
           </button>

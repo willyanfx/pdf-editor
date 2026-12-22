@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { PDFPageProxy } from "pdfjs-dist";
 import { useEditorStore, makeCoverImageEdit } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
+import { holding } from "../lib/documentHold";
 import { sampleBackgroundColor } from "../lib/textLayer";
 import { fileToDataUrl } from "../lib/file";
 import { extractScreenImageItems, type ScreenImageItem } from "../lib/imageLayer";
@@ -68,7 +69,7 @@ export function ExistingImageLayer({ pageIndex, page, getCanvas }: Props) {
     input.type = "file";
     input.accept = "image/png,image/jpeg";
     input.style.display = "none";
-    input.onchange = async () => {
+    input.onchange = holding("An image is being added", async () => {
       const picked = input.files?.[0];
       input.remove();
       if (!picked) return;
@@ -78,7 +79,7 @@ export function ExistingImageLayer({ pageIndex, page, getCanvas }: Props) {
       } catch {
         addToast("Could not decode that image.", "error");
       }
-    };
+    });
     // Safari/mobile block .click() on a detached input; mount it briefly.
     document.body.appendChild(input);
     input.click();

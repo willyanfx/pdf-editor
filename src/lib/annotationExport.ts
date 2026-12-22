@@ -23,6 +23,7 @@ import {
   type AnnotationEdit,
   type Pt,
 } from "./annotations";
+import { toUserSpace, type PageMatrix, type ViewFrame } from "./pageBox";
 import { VIEWER_WIDTH } from "./pdfGeometry";
 
 /*
@@ -34,8 +35,10 @@ import { VIEWER_WIDTH } from "./pdfGeometry";
  *  - "flatten": the same appearance stream drawn straight into the page
  *    content, so the mark is part of the page and not a comment anymore.
  *
- * Appearance streams are written in page space (BBox = annotation Rect, no
- * Matrix), so the content stream uses page coordinates directly.
+ * Appearance streams are written in the space of the page as it is seen (upright,
+ * origin bottom left; see viewFrame). For a page with its own /Rotate or an offset
+ * crop box, a native annotation's Matrix takes that into user space; when
+ * flattening, the caller has the page's graphics state do it.
  */
 
 export type AnnotationMode = "flatten" | "native";
@@ -62,7 +65,12 @@ type NativeFields = {
   opacity?: number;
 };
 
-type Geometry = { pageWidth: number; pageHeight: number; scale: number };
+type Geometry = {
+  pageHeight: number;
+  scale: number;
+  /** A point as seen → user space, for what annotation dictionaries hold. */
+  user: (p: Pt) => Pt;
+};
 
 const FLAG_PRINT = 4;
 const FLAG_NO_ZOOM = 8;
@@ -163,6 +171,7 @@ async function build(
   const y = pageHeight - (edit.y + edit.height) * scale;
   const boxRect: Rect4 = [x, y, x + w, y + h];
   const stroke = (hex: string) => hexToUnitRgb(hex);
+  const flat = (pts: Pt[]) => pts.map(g.user).flatMap((p) => [p.x, p.y]);
   const dict = (obj: Record<string, unknown>) => ctx.pdfDoc.context.obj(obj as never);
 
   switch (edit.type) {
@@ -178,7 +187,7 @@ async function build(
           subtype: "Highlight",
           color,
           opacity: 0.4,
-          entries: { QuadPoints: quad(boxRect, ctx) },
+          entries: { QuadPoints: quad(boxRect, g, ctx) },
         },
       };
     }
@@ -195,7 +204,7 @@ async function build(
         native: {
           subtype: edit.type === "underline" ? "Underline" : "StrikeOut",
           color,
-          entries: { QuadPoints: quad(boxRect, ctx) },
+          entries: { QuadPoints: quad(boxRect, g, ctx) },
         },
       };
     }
@@ -242,7 +251,7 @@ async function build(
           subtype: "Ink",
           color,
           entries: {
-            InkList: ctx.pdfDoc.context.obj([pts.flatMap((p) => [p.x, p.y])]),
+            InkList: ctx.pdfDoc.context.obj([flat(pts)]),
             BS: dict({ W: sw }),
           },
         },
@@ -330,7 +339,7 @@ async function build(
           subtype: "Line",
           color,
           entries: {
-            L: ctx.pdfDoc.context.obj([A.x, A.y, B.x, B.y]),
+            L: ctx.pdfDoc.context.obj(flat([A, B])),
             LE: ctx.pdfDoc.context.obj([
               PDFName.of("None"),
               PDFName.of(edit.type === "arrow" ? "OpenArrow" : "None"),
@@ -354,7 +363,7 @@ async function build(
           subtype: "Polygon",
           color,
           entries: {
-            Vertices: ctx.pdfDoc.context.obj(pts.flatMap((p) => [p.x, p.y])),
+            Vertices: ctx.pdfDoc.context.obj(flat(pts)),
             BS: dict({ W: sw }),
           },
         },
@@ -393,13 +402,33 @@ async function build(
   }
 }
 
-function quad(r: Rect4, ctx: AnnotationContext): PDFArray {
+function quad(r: Rect4, g: Geometry, ctx: AnnotationContext): PDFArray {
   const [x1, y1, x2, y2] = r;
-  return ctx.pdfDoc.context.obj([x1, y2, x2, y2, x1, y1, x2, y1]);
+  const corners = [
+    { x: x1, y: y2 },
+    { x: x2, y: y2 },
+    { x: x1, y: y1 },
+    { x: x2, y: y1 },
+  ];
+  return ctx.pdfDoc.context.obj(corners.map(g.user).flatMap((p) => [p.x, p.y]));
+}
+
+/** The user-space /Rect of an appearance. A note is never turned with the page:
+ * viewers keep its icon upright, hanging from the rectangle's upper left corner. */
+function userRect([x1, y1, x2, y2]: Rect4, g: Geometry, isNote: boolean): Rect4 {
+  if (isNote) {
+    const at = g.user({ x: x1, y: y2 });
+    return [at.x, at.y - (y2 - y1), at.x + (x2 - x1), at.y];
+  }
+  return boundsOf([g.user({ x: x1, y: y1 }), g.user({ x: x2, y: y2 })], 0);
 }
 
 /** Register the appearance as a form XObject and return its reference. */
-function appearanceStream(ctx: AnnotationContext, ap: Appearance): PDFRef {
+function appearanceStream(
+  ctx: AnnotationContext,
+  ap: Appearance,
+  matrix: PageMatrix | null = null,
+): PDFRef {
   const { context } = ctx.pdfDoc;
   const resources: Record<string, unknown> = {};
   let content = ap.content;
@@ -413,6 +442,7 @@ function appearanceStream(ctx: AnnotationContext, ap: Appearance): PDFRef {
     Subtype: "Form",
     FormType: 1,
     BBox: ap.rect,
+    ...(matrix && { Matrix: matrix }),
     Resources: context.obj(resources as never),
   });
   return context.register(stream);
@@ -420,13 +450,15 @@ function appearanceStream(ctx: AnnotationContext, ap: Appearance): PDFRef {
 
 // ── Public API ─────────────────────────────────────────────────────────────
 
-/** Draw an annotation into the page content (no annotation dictionary). */
+/** Draw an annotation into the page content (no annotation dictionary), in the
+ * space of `frame`, which the caller has set up. */
 export async function flattenAnnotation(
   ctx: AnnotationContext,
   page: PDFPage,
   edit: AnnotationEdit,
+  frame: ViewFrame,
 ): Promise<void> {
-  const built = await build(edit, geometryOf(page), ctx);
+  const built = await build(edit, geometryOf(frame), ctx);
   if (!built) return;
   const ref = appearanceStream(ctx, built.appearance);
   const name = page.node.newXObject("Annot", ref);
@@ -438,23 +470,27 @@ export async function writeNativeAnnotation(
   ctx: AnnotationContext,
   page: PDFPage,
   edit: AnnotationEdit,
+  frame: ViewFrame,
 ): Promise<void> {
-  const built = await build(edit, geometryOf(page), ctx);
+  const geometry = geometryOf(frame);
+  const built = await build(edit, geometry, ctx);
   if (!built) return;
   const { context } = ctx.pdfDoc;
   const { appearance, native } = built;
+  const isNote = edit.type === "comment";
+  const rect = userRect(appearance.rect, geometry, isNote);
 
   const modified = edit.modifiedAt ?? edit.createdAt ?? Date.now();
   const common: Record<string, PDFObject> = {
     Type: PDFName.of("Annot"),
     Subtype: PDFName.of(native.subtype),
-    Rect: context.obj(appearance.rect),
+    Rect: context.obj(rect),
     F: PDFNumber.of(native.flags ?? FLAG_PRINT),
     C: context.obj(native.color),
     NM: PDFHexString.fromText(edit.id),
     M: PDFString.of(formatPdfDate(modified)),
     P: page.ref,
-    AP: context.obj({ N: appearanceStream(ctx, appearance) }),
+    AP: context.obj({ N: appearanceStream(ctx, appearance, isNote ? null : frame.matrix) }),
     ...native.entries,
   };
   if (edit.createdAt) common.CreationDate = PDFString.of(formatPdfDate(edit.createdAt));
@@ -468,7 +504,7 @@ export async function writeNativeAnnotation(
   // Replies and the review status are Text annotations "in reply to" the
   // parent (/IRT, /RT /R). They get an empty appearance so no viewer draws
   // a stray icon for them; the parent's marker stays the only visible mark.
-  const [rx1, ry1] = appearance.rect;
+  const [rx1, ry1] = rect;
   let emptyAp: PDFRef | undefined;
   const emptyAppearance = () =>
     (emptyAp ??= appearanceStream(ctx, { rect: [rx1, ry1, rx1 + 1, ry1 + 1], content: "" }));
@@ -512,9 +548,12 @@ const STATE_NAME = {
   completed: "Completed",
 } as const;
 
-function geometryOf(page: PDFPage): Geometry {
-  const pageWidth = page.getWidth();
-  return { pageWidth, pageHeight: page.getHeight(), scale: pageWidth / VIEWER_WIDTH };
+function geometryOf(frame: ViewFrame): Geometry {
+  return {
+    pageHeight: frame.height,
+    scale: frame.width / VIEWER_WIDTH,
+    user: (p) => toUserSpace(frame, p),
+  };
 }
 
 /** Types whose flatten path is the shared appearance builder. The older types
