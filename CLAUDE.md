@@ -61,6 +61,10 @@ All engines emit bounding boxes in the 800px space; `fontSize.ts` estimates font
 
 All three are command-palette tools (Export group) that bake the edits first, then post-process the bytes: `lib/printLayout.ts` (N-up + saddle-stitch booklet via `embedPages`; pure `plan*` functions are unit-tested), `lib/accessibility.ts` (structure-tree checks + title/language fixes), `lib/pdfa.ts` (best-effort PDF/A-2b: XMP, generated sRGB intent in `iccSrgb.ts`, file ID; it _reports_ unembedded fonts rather than fixing them and is not validator-certified). Dialogs live in `ComplianceDialogs.tsx`, sharing `ToolDialogShell.tsx` with `ExportToolsDialogs.tsx`.
 
+### Getting files in
+
+`lib/openFiles.ts` decides what happens to every dropped or picked file; components only call it. `openFiles` replaces the document (asking first when it has undownloaded changes), `dropFiles` handles window drops, `insertFiles` adds pages, and `combineAround` / `combineAsNew` serve `CombineDialog.tsx`. Questions go through `askChoice` (`useChoiceStore.ts`). A drop zone inside the window (Pages panel, Combine dialog) calls `preventDefault()` to claim a drop; `App.tsx` skips drops that are already claimed, so never use `stopPropagation` there (it leaves the drop overlay stuck). Images always go through `lib/imageFile.ts`, because pdf-lib takes only PNG/JPEG and ignores EXIF rotation. The store's `insertPages`/`surroundPages` toast their own errors and resolve to null on failure.
+
 ### Viewer state and layout
 
 - View-only state (theme, single/two-page layout, full screen, the open PDF's attachments and layers) lives in `src/store/useViewerStore.ts`, not the editor store — it isn't undoable, autosaved or exported. Theme and layout persist in `localStorage`.

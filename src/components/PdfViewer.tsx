@@ -27,7 +27,7 @@ import { loadOutlineIntoStore } from "../lib/outlineRead";
 import { useEditorStore, makeCoverTextEdit, clampZoom } from "../store/useEditorStore";
 import { useViewerStore } from "../store/useViewerStore";
 import { useToastStore } from "../store/useToastStore";
-import { openFiles } from "../lib/openFiles";
+import { openFiles, OPENABLE_ACCEPT } from "../lib/openFiles";
 import { sampleBackgroundColor } from "../lib/textLayer";
 import { VIEWER_WIDTH } from "../lib/pdfGeometry";
 import { PDF_DOCUMENT_OPTIONS } from "../lib/pdfOptions";
@@ -219,35 +219,51 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
     return () => setScrollToPage(null);
   }, [virtualizer, rows, setScrollToPage]);
 
-  // Two pages side by side overflow the stage at 100% on most screens, so entering
-  // two-page view fits the width when that happens. The zoom it replaced is kept
-  // so leaving two-page view puts it back (unless the user has changed zoom since).
-  const autoFitFrom = useRef<number | null>(null);
-  function fitWhenTwoPagesOverflow() {
+  // Pages were just added: once the rewritten document has loaded (which put the
+  // scroll position back at the top), go to the first of them.
+  useEffect(() => {
+    const { revealPage } = useViewerStore.getState();
+    if (!currentPdf || revealPage === null) return;
+    useViewerStore.setState({ revealPage: null });
+    useEditorStore.getState().setSelectedPageIndex(revealPage);
+    useEditorStore.getState().scrollToPage?.(revealPage);
+  }, [currentPdf]);
+
+  // The stage can get too narrow for the pages at the user's zoom: two side by side
+  // overflow most screens, and the side panel takes room from a page that fitted.
+  // Fit the width then, and go back to their zoom once it is no longer needed. A zoom
+  // or fit they picked themselves stays (as does a page zoomed past the window).
+  function fitToLayout() {
     const el = scrollRef.current;
-    const state = useEditorStore.getState();
-    if (pageLayout !== "two" || !el || state.zoomPreset) return;
-    if (contentWidth * state.zoom + 52 > el.clientWidth) {
-      autoFitFrom.current = state.zoom;
-      state.setZoomPreset("fit-width");
+    const {
+      zoom: current,
+      zoomPreset: preset,
+      zoomBeforeFit,
+      ...state
+    } = useEditorStore.getState();
+    if (!el || (preset && zoomBeforeFit === null)) return;
+    const wanted = zoomBeforeFit ?? current;
+    const pad = getComputedStyle(el);
+    const left = parseFloat(pad.paddingLeft);
+    const right = parseFloat(pad.paddingRight);
+    const width = contentWidth * wanted + 4;
+    const overflows = width + left + right > el.clientWidth;
+    // The panel's room is in the left padding; without it both sides are the same.
+    const fitsWithoutPanel = width + 2 * right <= el.clientWidth;
+    if (overflows && (pageLayout === "two" || (pagePanelOpen && fitsWithoutPanel))) {
+      if (zoomBeforeFit === null) state.autoFitWidth();
+    } else if (zoomBeforeFit !== null) {
+      state.setZoom(zoomBeforeFit);
     }
   }
-  function restoreZoomAfterAutoFit() {
-    const from = autoFitFrom.current;
-    autoFitFrom.current = null;
-    const state = useEditorStore.getState();
-    if (from !== null && state.zoomPreset === "fit-width") state.setZoom(from);
-  }
 
-  // A document opened while two-page view is the saved preference. Keyed on the
-  // document finishing its load, not on the File: page inserts and duplicates swap
-  // the File of a document that is already open, and must not re-fit.
+  // Keyed on the document finishing its load, not on the File: page inserts and
+  // duplicates swap the File of a document that is already open, and must not re-fit.
   const loaded = numPages > 0;
   useEffect(() => {
-    autoFitFrom.current = null;
-    if (loaded) fitWhenTwoPagesOverflow();
+    if (loaded) fitToLayout();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded]);
+  }, [loaded, pagePanelOpen]);
 
   // Switching between single and two-page view regroups the rows, so the same
   // scroll offset would land on a different page. Keep the selected page in view,
@@ -270,8 +286,7 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
         anchoring.current = false;
       }, 250);
     }
-    if (pageLayout === "two") fitWhenTwoPagesOverflow();
-    else restoreZoomAfterAutoFit();
+    fitToLayout();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layoutKey, rows, virtualizer]);
 
@@ -561,10 +576,11 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
         <input
           ref={pdfInputRef}
           type="file"
-          accept="application/pdf"
+          accept={OPENABLE_ACCEPT}
+          multiple
           hidden
           onChange={(event) => {
-            openFiles(event.target.files);
+            void openFiles(event.target.files);
             event.target.value = "";
           }}
         />
@@ -572,11 +588,11 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
           <span className="dropzone-icon" aria-hidden="true">
             <UploadCloud size={30} />
           </span>
-          <span className="dropzone-title">Drop a PDF here</span>
+          <span className="dropzone-title">Drop files here</span>
           <span className="dropzone-sub">
-            Word, Excel, HTML and images are converted to PDF automatically
+            PDF, Word, Excel, HTML or images. Several files become one document.
           </span>
-          <span className="dropzone-cta">Select a file</span>
+          <span className="dropzone-cta">Select files</span>
         </button>
         <div className="empty-actions">
           <button type="button" className="empty-action" onClick={actions.convertFile}>
@@ -584,10 +600,10 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
             Convert to PDF
             <small>Word, Excel, HTML, images</small>
           </button>
-          <button type="button" className="empty-action" onClick={actions.mergePdfs}>
+          <button type="button" className="empty-action" onClick={actions.openCombine}>
             <Combine size={20} aria-hidden="true" />
-            Combine PDFs
-            <small>Merge files into one</small>
+            Combine files
+            <small>Choose the order first</small>
           </button>
           <button type="button" className="empty-action" onClick={actions.openCompare}>
             <GitCompareArrows size={20} aria-hidden="true" />

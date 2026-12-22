@@ -24,6 +24,7 @@ import type {
   TextRun,
 } from "../store/useEditorStore";
 import { runsToText } from "../store/useEditorStore";
+import { containSize } from "./imagePlacement";
 import { mapScreenRectToPdf, VIEWER_WIDTH as VIEWER_W } from "./pdfGeometry";
 import { loadPdfLibDocument } from "./pdfLoad";
 import {
@@ -451,11 +452,13 @@ export async function exportEditedPdf(
         ? await pdfDoc.embedPng(imageBytes)
         : await pdfDoc.embedJpg(imageBytes);
 
+      // Fit inside the box without distorting, as the editor shows it
+      // (object-fit: contain).
+      const size = containSize(image, pdfRect);
       page.drawImage(image, {
-        x: pdfRect.x,
-        y: pdfRect.y,
-        width: pdfRect.width,
-        height: pdfRect.height,
+        x: pdfRect.x + (pdfRect.width - size.width) / 2,
+        y: pdfRect.y + (pdfRect.height - size.height) / 2,
+        ...size,
       });
     }
 

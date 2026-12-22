@@ -1,22 +1,6 @@
 import { PDFDocument } from "pdf-lib";
 import { loadPdfLibDocument } from "./pdfLoad";
 
-/**
- * Combine several PDFs into one, preserving order. All pages of each input are
- * copied into a fresh document via pdf-lib's copyPages (the same API exportPdf
- * uses for reordering). Returns the merged PDF bytes.
- */
-export async function mergePdfs(files: File[]): Promise<Uint8Array> {
-  const out = await PDFDocument.create();
-  for (const file of files) {
-    const bytes = await file.arrayBuffer();
-    const doc = await PDFDocument.load(bytes);
-    const pages = await out.copyPages(doc, doc.getPageIndices());
-    for (const page of pages) out.addPage(page);
-  }
-  return out.save({ useObjectStreams: true });
-}
-
 /** One output file from a split: a label (for the download name) + its bytes. */
 export type SplitPart = { label: string; bytes: Uint8Array };
 

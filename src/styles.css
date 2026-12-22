@@ -438,13 +438,15 @@ kbd {
   animation: check-pop 0.3s ease both;
 }
 
-/* Narrower windows: secondary actions collapse to icons (names stay in the
-   accessible label and tooltip). */
-@media (max-width: 1180px) {
-  /* The file name outranks a centered search box. */
+/* The file name outranks a centered search box. */
+@media (max-width: 1560px) {
   .topbar-end {
     flex-grow: 0;
   }
+}
+/* Narrower windows: secondary actions collapse to icons (names stay in the
+   accessible label and tooltip). */
+@media (max-width: 1320px) {
   .topbar-search {
     flex-basis: 260px;
   }
@@ -456,10 +458,9 @@ kbd {
     padding: 0;
   }
 }
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .topbar-search-label,
-  .topbar-search kbd,
-  .topbar-status {
+  .topbar-search kbd {
     display: none;
   }
   .topbar-search {
@@ -467,6 +468,9 @@ kbd {
     padding: 0;
     justify-content: center;
   }
+}
+@media (max-width: 900px) {
+  .topbar-status,
   .topbar-app-name {
     display: none;
   }
@@ -1096,13 +1100,129 @@ kbd {
   font-weight: 600;
 }
 
+/* Over an open document the drop spot matters, so keep the hint out of the way. */
+.drop-overlay.over-document {
+  align-items: flex-start;
+  padding-top: 72px;
+  background: transparent;
+}
+
+.over-document .drop-overlay-card {
+  padding: 12px 20px;
+  font-size: 14px;
+}
+
+/* A question can come up over another dialog (Combine asks before replacing). */
+.choice-backdrop {
+  z-index: 96;
+}
+.choice-dialog {
+  z-index: 97;
+  width: min(460px, 92vw);
+}
+.choice-dialog .sig-header {
+  overflow-wrap: anywhere;
+}
+
+/* Combine files -------------------------------------------------------- */
+
+/* Only there to catch drops; the dialog and backdrop inside are fixed. */
+.combine {
+  display: contents;
+}
+.combine-list {
+  max-height: min(360px, 45vh);
+  margin: 0 0 8px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.combine-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: var(--r-md);
+  font-size: 13px;
+  cursor: grab;
+}
+.combine-item:hover {
+  background: var(--bg-subtle);
+}
+.combine-item.dragging {
+  opacity: 0.5;
+}
+.combine-item > svg {
+  flex: 0 0 auto;
+}
+.combine-grip,
+.combine-detail {
+  color: var(--fg-muted);
+}
+.combine-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.combine-detail {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.combine-item button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+}
+.combine-item button:hover:not(:disabled) {
+  background: var(--border);
+}
+.combine-item button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.combine-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  width: 100%;
+  padding: 20px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--fg);
+  font-size: 14px;
+  cursor: pointer;
+}
+.combine-add:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+.combine-add small {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
 /* Toasts --------------------------------------------------------------- */
 
 .toaster {
   position: fixed;
   right: 16px;
   bottom: 16px;
-  z-index: 70;
+  /* Above dialogs (95-97): some report problems while they stay open. */
+  z-index: 98;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1293,6 +1413,13 @@ kbd {
   align-items: safe center;
   overflow-y: auto;
   background: var(--bg-subtle);
+}
+/* Keep pages clear of the side panel, which overlays the stage's left edge. On
+   small screens there isn't room for both, so there the panel covers the page. */
+@media (min-width: 901px) {
+  .app:not(.is-fullscreen) .pdf-wrapper {
+    padding-left: calc(24px + var(--panel-w));
+  }
 }
 
 /* Reserves the scaled scroll height/width so the scroll container scrolls the

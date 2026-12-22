@@ -1,9 +1,15 @@
 import { useEditorStore } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
-import { addImageFromFile, openFiles, openConvertedFile, openPdfFromUrl } from "../lib/openFiles";
-import { CONVERTIBLE_ACCEPT } from "../lib/convertToPdf";
-import { conversionErrorMessage } from "../lib/conversionError";
-import type { InsertSource } from "../lib/pageInsert";
+import {
+  addImages,
+  insertFiles,
+  openFiles,
+  openPdfFromUrl,
+  OPENABLE_ACCEPT,
+} from "../lib/openFiles";
+import { IMAGE_ACCEPT } from "../lib/imageFile";
+import { pickFiles } from "../lib/pickFiles";
+import { CONVERTIBLE_ACCEPT } from "../lib/fileTypes";
 import type { CompressOptions } from "../lib/compressPresets";
 import { downloadText } from "../lib/download";
 import type { ProtectOptions } from "../lib/pdfSecurity";
@@ -63,18 +69,6 @@ async function downloadFiles(files: { name: string; data: Uint8Array }[], zipNam
   downloadBlob(new Blob([buildZip(files).slice()], { type: "application/zip" }), zipName);
 }
 
-/** Open a transient file picker; resolve with the chosen file(s). */
-function pickFiles(accept: string, multiple = false): Promise<File[]> {
-  return new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = accept;
-    input.multiple = multiple;
-    input.onchange = () => resolve(input.files ? Array.from(input.files) : []);
-    input.click();
-  });
-}
-
 /**
  * The app's "verbs" in one place. Every action reads the store imperatively via
  * `getState()` at call time, so the returned object is stable and any component
@@ -82,16 +76,9 @@ function pickFiles(accept: string, multiple = false): Promise<File[]> {
  * handlers without prop-drilling.
  */
 export function useEditorActions() {
-  function openPdf(file: File) {
-    openFiles([file]);
-  }
-
-  /** Open a transient file picker for a PDF. Used by the command palette, which
-   * has no hidden <input> of its own. */
+  /** Pick files to open. Several become one document. */
   function pickPdf() {
-    void pickFiles("application/pdf").then((files) => {
-      if (files[0]) openPdf(files[0]);
-    });
+    void pickFiles(OPENABLE_ACCEPT, true).then(openFiles);
   }
 
   /** Open the "open from URL" dialog. */
@@ -104,8 +91,9 @@ export function useEditorActions() {
     const trimmed = url.trim();
     if (!trimmed) return;
     try {
-      await openPdfFromUrl(trimmed);
-      useToastStore.getState().addToast("Opened PDF from URL", "success");
+      if (await openPdfFromUrl(trimmed)) {
+        useToastStore.getState().addToast("Opened PDF from URL", "success");
+      }
     } catch (err) {
       const reason = err instanceof Error ? err.message : "";
       const msg =
@@ -121,28 +109,15 @@ export function useEditorActions() {
     }
   }
 
-  /** Same, for an image/signature added onto an open PDF. */
+  /** Pick images to place on the current page. */
   function pickImage() {
     if (!useEditorStore.getState().file) return;
-    void pickFiles("image/png,image/jpeg").then((files) => {
-      if (files[0]) {
-        void addImageFromFile(files[0]).catch(() => {
-          useToastStore.getState().addToast("Could not decode that image.", "error");
-        });
-      }
-    });
+    void pickFiles(IMAGE_ACCEPT, true).then((files) => addImages(files));
   }
 
-  /** Pick a non-PDF file (image/Word/Excel/HEIC/HTML) and convert it into a new PDF. */
+  /** Pick non-PDF files (image/Word/Excel/HTML) and convert them into a new PDF. */
   function convertFile() {
-    void pickFiles(CONVERTIBLE_ACCEPT).then(async (files) => {
-      if (!files[0]) return;
-      try {
-        await openConvertedFile(files[0]);
-      } catch (err) {
-        useToastStore.getState().addToast(conversionErrorMessage(err), "error");
-      }
-    });
+    void pickFiles(CONVERTIBLE_ACCEPT, true).then(openFiles);
   }
 
   function addRectangle() {
@@ -450,51 +425,15 @@ export function useEditorActions() {
     }
   }
 
-  /** Pick 2+ PDFs (plus the open one, if any) and download the merged result. */
-  function mergePdfs() {
-    void pickFiles("application/pdf", true).then(async (picked) => {
-      const { file: open, edits } = useEditorStore.getState();
-      const files = open ? [open, ...picked] : picked;
-      if (files.length < 2) {
-        useToastStore.getState().addToast("Pick at least two PDFs to merge.", "error");
-        return;
-      }
-      if (open && !(await confirmRedactions())) return;
-      try {
-        const { mergePdfs: merge } = await import("../lib/mergeSplitPdf");
-        // The open document contributes its redacted form when marks are pending.
-        if (open) files[0] = await redactedSourceFile(open, edits);
-        const bytes = await merge(files);
-        downloadBytes(bytes, "merged.pdf");
-        useToastStore.getState().addToast(`Merged ${files.length} PDFs`, "success");
-      } catch {
-        useToastStore.getState().addToast("Could not merge those PDFs.", "error");
-      }
-    });
+  /** Open the Combine dialog: PDFs, images and Office files, in a chosen order. */
+  function openCombine() {
+    useExportToolsUi.getState().open("combine");
   }
 
-  /**
-   * Pick one or more PDF/image/Office files and insert them at the end of the
-   * current document (position = pageOrder.length). Used by the command palette
-   * and tool-rail "Add pages" entry so users don't have to hover a gap.
-   */
+  /** Pick PDF/image/Office files and add them after the last page. */
   function addPages() {
-    void pickFiles("application/pdf," + CONVERTIBLE_ACCEPT, true).then(async (files) => {
-      if (!files.length) return;
-      const store = useEditorStore.getState();
-      if (!store.file || !store.insertPages) return;
-      const sources: InsertSource[] = files.map((file) =>
-        file.type === "application/pdf"
-          ? { kind: "pdf" as const, file }
-          : { kind: "convert" as const, file },
-      );
-      try {
-        await store.insertPages(sources, store.pageOrder.length);
-        useToastStore.getState().addToast("Pages inserted", "success");
-      } catch {
-        useToastStore.getState().addToast("Could not insert pages.", "error");
-      }
-    });
+    if (!useEditorStore.getState().file) return;
+    void pickFiles(OPENABLE_ACCEPT, true).then((files) => insertFiles(files));
   }
 
   /** Open the split-by-range dialog. */
@@ -1072,7 +1011,6 @@ export function useEditorActions() {
   }
 
   return {
-    openPdf,
     pickPdf,
     openRedactSearch,
     toggleRedactPreview,
@@ -1108,7 +1046,7 @@ export function useEditorActions() {
     downloadCsv,
     compressPdf,
     protectPdf,
-    mergePdfs,
+    openCombine,
     splitPdf,
     addPages,
     addBookmark: addBookmarkForCurrentPage,

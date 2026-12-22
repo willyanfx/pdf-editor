@@ -113,6 +113,15 @@ export async function buildPlannedPdf(
   return baseDoc.save({ useObjectStreams: true });
 }
 
+/** Add every page of `src` to the end of `doc`, with its form fields. Returns how
+ * many. Leaves stray copies behind (see step 4 above) for the caller to clear. */
+export async function appendPages(doc: PDFDocument, src: PDFDocument): Promise<number> {
+  const pages = await doc.copyPages(src, src.getPageIndices());
+  for (const page of pages) doc.addPage(page);
+  adoptCopiedFields(doc, src, pages, topLevelFieldNames(doc));
+  return pages.length;
+}
+
 const N = {
   AcroForm: PDFName.of("AcroForm"),
   Annots: PDFName.of("Annots"),

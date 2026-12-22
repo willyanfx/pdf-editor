@@ -1,7 +1,9 @@
 import { PDFDocument } from "pdf-lib";
+import { ConversionError } from "./conversionError";
 import { convertToPdf } from "./convertToPdf";
-import { buildPlannedPdf, loadPdf } from "./pageOrganize";
+import { appendPages, buildPlannedPdf, loadPdf } from "./pageOrganize";
 import { planInsert } from "./pageRemap";
+import { removeUnreachableObjects } from "./pageReorder";
 
 /** US Letter, in PDF user units, for generated blank pages. */
 const LETTER: [number, number] = [612, 792];
@@ -33,23 +35,64 @@ async function sourceToDoc(source: InsertSource): Promise<PDFDocument> {
     return PDFDocument.load(bytes);
   }
   // kind === "pdf"
-  const bytes = await source.file.arrayBuffer();
-  return PDFDocument.load(bytes);
+  return loadPdf(source.file);
 }
+
+/** sourceToDoc, with a failure that names the file: one bad file in a batch
+ * stops the batch, so the user has to know which to leave out. */
+async function namedSourceToDoc(source: InsertSource): Promise<PDFDocument> {
+  try {
+    return await sourceToDoc(source);
+  } catch (err) {
+    if (source.kind === "blank") throw err;
+    const name = source.file.name;
+    if ((err as { name?: string } | null)?.name === "PdfPasswordError") {
+      throw new ConversionError(
+        `“${name}” is password-protected. Open it by itself and save an unprotected copy, then add that.`,
+      );
+    }
+    throw new ConversionError(
+      err instanceof ConversionError
+        ? `“${name}”: ${err.message}`
+        : `Couldn’t read “${name}”. The file may be damaged.`,
+    );
+  }
+}
+
+/** Called as each source is done, with how many are. */
+export type InsertProgress = (done: number, total: number) => void;
 
 /**
  * Concatenate every insert source into one document, in order: the "extra"
- * document whose pages a page-insert plan (lib/pageRemap.ts planInsert) splices in.
+ * document whose pages a page-insert plan (lib/pageRemap.ts planInsert) splices
+ * in. `counts` is how many pages each source gave. One source at a time, so a
+ * pile of photos is never all decoded in memory at once.
  */
-export async function sourcesToDoc(sources: InsertSource[]): Promise<PDFDocument> {
-  const docs = await Promise.all(sources.map(sourceToDoc));
-  if (docs.length === 1) return docs[0];
-  const out = await PDFDocument.create();
-  for (const doc of docs) {
-    const copied = await out.copyPages(doc, doc.getPageIndices());
-    for (const p of copied) out.addPage(p);
+export async function joinSources(
+  sources: InsertSource[],
+  onProgress?: InsertProgress,
+): Promise<{ doc: PDFDocument; counts: number[] }> {
+  if (sources.length === 1) {
+    const doc = await namedSourceToDoc(sources[0]);
+    onProgress?.(1, 1);
+    return { doc, counts: [doc.getPageCount()] };
   }
-  return out;
+  const doc = await PDFDocument.create();
+  const counts: number[] = [];
+  for (const source of sources) {
+    counts.push(await appendPages(doc, await namedSourceToDoc(source)));
+    onProgress?.(counts.length, sources.length);
+  }
+  removeUnreachableObjects(doc);
+  return { doc, counts };
+}
+
+/** `joinSources` when only the document matters. */
+export async function sourcesToDoc(
+  sources: InsertSource[],
+  onProgress?: InsertProgress,
+): Promise<PDFDocument> {
+  return (await joinSources(sources, onProgress)).doc;
 }
 
 /**

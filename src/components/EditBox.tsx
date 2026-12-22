@@ -4,7 +4,7 @@ import { Trash2, ScanText, RefreshCw, GripVertical } from "lucide-react";
 import type { PdfEdit } from "../store/useEditorStore";
 import { useEditorStore, makeTextEdit, textToRuns } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
-import { fileToDataUrl } from "../lib/file";
+import { IMAGE_ACCEPT, imageFileToDataUrl } from "../lib/imageFile";
 import { isTextEditRedacted, redactMarks } from "../lib/redactGeometry";
 import { scalePoints } from "../lib/annotations";
 import { RectanglePreview, ShapeSvg, StampPreview } from "./AnnotationShape";
@@ -50,14 +50,14 @@ export function EditBox({ edit }: Props) {
     if (edit.type !== "image") return;
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "image/png,image/jpeg";
+    input.accept = IMAGE_ACCEPT;
     input.style.display = "none";
     input.onchange = async () => {
       const picked = input.files?.[0];
       input.remove();
       if (!picked) return;
       try {
-        const dataUrl = await fileToDataUrl(picked);
+        const dataUrl = await imageFileToDataUrl(picked);
         updateEdit(edit.id, { dataUrl });
       } catch {
         addToast("Could not decode that image.", "error");

@@ -96,8 +96,7 @@ export function PageActionsBar({ pageIndex, pageHeight }: Props) {
           title="Delete page"
           aria-label="Delete page"
           onClick={() => {
-            // Page deletion drops content from the export with no undo — confirm.
-            if (window.confirm("Delete this page? This can't be undone.")) {
+            if (window.confirm("Delete this page? You can undo this.")) {
               deletePage(pageIndex);
             }
           }}

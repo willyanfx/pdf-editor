@@ -3,7 +3,7 @@ import { useEditorStore } from "../store/useEditorStore";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 
 /**
- * Shown once per document, before the first download/split/merge while
+ * Shown once per document, before the first download/split while
  * redaction marks are pending. Explains what the output will contain; the
  * download continues only on an explicit "Apply".
  */

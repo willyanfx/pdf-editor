@@ -18,6 +18,8 @@ import { PageStampsDialogs } from "./components/PageStampsDialogs";
 import { PasswordModal } from "./components/PasswordModal";
 import { ExtractPagesDialog, ReplacePagesDialog } from "./components/PageSelectionDialogs";
 import { FindBar } from "./components/FindBar";
+import { ChoiceDialog } from "./components/ChoiceDialog";
+import { CombineDialog } from "./components/CombineDialog";
 import { RecoveryBanner } from "./components/RecoveryBanner";
 import { FullscreenHint } from "./components/FullscreenHint";
 import { useViewerStore } from "./store/useViewerStore";
@@ -25,15 +27,28 @@ import { toggleFullscreen, watchFullscreen } from "./lib/fullscreen";
 import { isDocumentDirty, useEditorStore } from "./store/useEditorStore";
 import { RedactSearchDialog } from "./components/RedactSearchDialog";
 import { RedactConfirmDialog } from "./components/RedactConfirmDialog";
-import { openFiles } from "./lib/openFiles";
+import { dropFiles } from "./lib/openFiles";
+import { pointOnPage, type PagePoint } from "./lib/imagePlacement";
 import { checkForRecovery, startAutosave } from "./lib/autosave";
 import { addBookmarkForCurrentPage } from "./lib/bookmarkActions";
 import { useBookmarksUiStore } from "./store/useBookmarksUiStore";
 
+/** Where on a page a drop landed, or null when it wasn't on one. */
+function pagePointOf(e: React.DragEvent): PagePoint | null {
+  const shell = (e.target as Element).closest<HTMLElement>(".page-shell");
+  if (!shell) return null;
+  const pageIndex = Number(shell.dataset.pageIndex);
+  const op = useEditorStore.getState().pageOps.find((o) => o.pageIndex === pageIndex);
+  return {
+    pageIndex,
+    ...pointOnPage(shell.getBoundingClientRect(), e.clientX, e.clientY, op?.rotation ?? 0),
+  };
+}
+
 export default function App() {
-  // Whole-window drag-and-drop: drop a PDF anytime to open/replace it, or drop
-  // an image onto an open PDF to add it. A depth counter keeps the overlay from
-  // flickering as the cursor crosses nested child elements.
+  // Whole-window drag-and-drop (lib/openFiles.ts dropFiles decides what a drop
+  // does). A depth counter keeps the overlay from flickering as the cursor crosses
+  // nested child elements.
   const [isDragging, setIsDragging] = useState(false);
   const dragDepth = useRef(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -41,6 +56,7 @@ export default function App() {
   const [findOpen, setFindOpen] = useState(false);
   const [findFocus, setFindFocus] = useState(0);
   const fullscreen = useViewerStore((s) => s.fullscreen);
+  const hasDocument = useEditorStore((s) => s.file !== null);
 
   function hasFiles(e: React.DragEvent) {
     return Array.from(e.dataTransfer.types).includes("Files");
@@ -294,10 +310,12 @@ export default function App() {
         }
       }}
       onDrop={(e) => {
+        // The Pages panel and the Combine dialog take their own drops.
+        const taken = e.defaultPrevented;
         e.preventDefault();
         dragDepth.current = 0;
         setIsDragging(false);
-        openFiles(e.dataTransfer.files);
+        if (!taken) void dropFiles(e.dataTransfer.files, pagePointOf(e));
       }}
     >
       <TopBar
@@ -324,6 +342,8 @@ export default function App() {
       <ProtectDialog />
       <PageStampsDialogs />
       <PasswordModal />
+      <CombineDialog />
+      <ChoiceDialog />
       <RecoveryBanner />
       {fullscreen && <FullscreenHint />}
       <ExtractPagesDialog />
@@ -335,9 +355,11 @@ export default function App() {
       {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
 
       {isDragging && (
-        <div className="drop-overlay">
+        <div className={hasDocument ? "drop-overlay over-document" : "drop-overlay"}>
           <div className="drop-overlay-card">
-            Drop PDF, Word, Excel, HTML, image, or HEIC to open · drop image to add
+            {hasDocument
+              ? "Drop images on a page to place them, or files in the Pages panel to add pages there"
+              : "Drop files to open them. Several become one document."}
           </div>
         </div>
       )}

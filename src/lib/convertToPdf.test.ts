@@ -12,8 +12,11 @@ vi.mock("./htmlToPdf", () => ({
 }));
 
 import { heicTo } from "heic-to";
+import { PDFDocument } from "pdf-lib";
 import { htmlToPdf } from "./htmlToPdf";
-import { isConvertible, convertToPdf, CONVERTIBLE_ACCEPT } from "./convertToPdf";
+import { convertToPdf } from "./convertToPdf";
+import { isConvertible, CONVERTIBLE_ACCEPT } from "./fileTypes";
+import { encodePng } from "./pngEncode";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -216,4 +219,20 @@ test("convertToPdf still handles .png after heic branch added", async () => {
   expect(result.byteLength).toBeGreaterThan(0);
   expect(new TextDecoder().decode(result.slice(0, 5))).toBe("%PDF-");
   expect(heicTo).not.toHaveBeenCalled();
+});
+
+test("convertToPdf goes by type when the name has no known extension", async () => {
+  const fake = new Uint8Array([1, 2, 3]);
+  vi.mocked(htmlToPdf).mockResolvedValue(fake);
+  await expect(convertToPdf(new File(["<p>x"], "page", { type: "text/html" }))).resolves.toBe(fake);
+
+  const png = await encodePng({
+    rgba: new Uint8ClampedArray(2 * 2 * 4).fill(255),
+    width: 2,
+    height: 2,
+    hasAlpha: false,
+  });
+  const image = new File([png.slice()], "photo.jfif", { type: "image/jpeg" });
+  const doc = await PDFDocument.load(await convertToPdf(image));
+  expect(doc.getPageCount()).toBe(1);
 });

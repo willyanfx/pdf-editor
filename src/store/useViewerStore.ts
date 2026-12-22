@@ -50,6 +50,9 @@ type ViewerState = {
   attachments: AttachmentEntry[];
   /** Null when the document has no layers. */
   layers: LayerState | null;
+  /** A page to scroll to once the document finishes (re)loading: adding pages
+   * swaps the file, which sends the scroll position back to the top. */
+  revealPage: number | null;
   /** Bumped when layer visibility changes, so page canvases re-render. */
   layerVersion: number;
 
@@ -72,6 +75,7 @@ export const useViewerStore = create<ViewerState>()((set, get) => ({
   fullscreen: false,
   attachments: [],
   layers: null,
+  revealPage: null,
   layerVersion: 0,
 
   setTheme: (theme) => {
