@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { TopBar, type DownloadState } from "./components/TopBar";
-import { TabStrip, useTabStripShown } from "./components/TabStrip";
+import { TopBar } from "./components/TopBar";
+import type { DownloadState } from "./components/DownloadButton";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { ToolRail } from "./components/ToolRail";
-import { ToolHint } from "./components/ToolHint";
+import { ToolRow } from "./components/ToolRow";
 import { PdfViewer } from "./components/PdfViewer";
 import { BottomBar } from "./components/BottomBar";
 import { Toaster } from "./components/Toaster";
@@ -64,11 +64,15 @@ export default function App() {
   const [findOpen, setFindOpen] = useState(false);
   const [findFocus, setFindFocus] = useState(0);
   const fullscreen = useViewerStore((s) => s.fullscreen);
-  const tabsShown = useTabStripShown();
   const hasDocument = useEditorStore((s) => s.file !== null);
 
   function hasFiles(e: React.DragEvent) {
     return Array.from(e.dataTransfer.types).includes("Files");
+  }
+
+  function openFind() {
+    setFindOpen(true);
+    setFindFocus((n) => n + 1);
   }
 
   const actions = useEditorActions();
@@ -206,7 +210,7 @@ export default function App() {
 
   return (
     <main
-      className={fullscreen ? "app is-fullscreen" : "app"}
+      className={`app${fullscreen ? " is-fullscreen" : ""}${hasDocument ? "" : " no-document"}`}
       onDragEnter={(e) => {
         if (!hasFiles(e)) return;
         e.preventDefault();
@@ -238,16 +242,18 @@ export default function App() {
         downloadState={downloadState}
         onDownload={download}
         onOpenPalette={() => setPaletteOpen(true)}
-        onFind={() => {
-          setPaletteOpen(false);
-          setFindOpen(true);
-          setFindFocus((n) => n + 1);
-        }}
       />
-      {tabsShown && <TabStrip onOpen={actions.pickPdf} />}
-      <ToolRail onTogglePages={() => setPagesOpen((v) => !v)} pagesActive={pagesOpen} />
+      {hasDocument && (
+        <>
+          <ToolRail />
+          <ToolRow
+            onFind={openFind}
+            sidebarOpen={pagesOpen}
+            onToggleSidebar={() => setPagesOpen((v) => !v)}
+          />
+        </>
+      )}
       <PdfViewer pagePanelOpen={pagesOpen} />
-      <ToolHint />
       <BottomBar />
 
       <Toaster />
@@ -273,7 +279,7 @@ export default function App() {
       <SettingsDialog />
 
       {findOpen && <FindBar onClose={() => setFindOpen(false)} focusRequest={findFocus} />}
-      {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
+      {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} onFind={openFind} />}
 
       {isDragging && (
         <div className={hasDocument ? "drop-overlay over-document" : "drop-overlay"}>

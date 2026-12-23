@@ -8,7 +8,7 @@
 :root {
   /* Shell geometry, shared by the grid and every fixed-position overlay. */
   --topbar-h: 52px;
-  --rail-w: 60px;
+  --rail-w: 76px;
 
   /* Surfaces & text (light) */
   --bg: oklch(97.5% 0.002 260);
@@ -175,24 +175,28 @@ kbd {
   }
 }
 
-/* App shell: top bar across the full width; below it the tool rail + canvas.
-   View controls and the active-tool bar float over the canvas. */
+/* App shell: top bar across the full width; below it the tool rail, and beside it
+   the tool row over the canvas. Only the view controls float over the canvas. */
 .app {
   /* Width of the open side panel, which overlays the canvas's left edge; the
      floating view controls and tool bar center in the space beside it. */
   --panel-w: 0px;
-  /* Height of the tab strip; 0 while it isn't showing. */
-  --tabs-h: 0px;
+  /* Height of the tool row; 0 on the start screen and in full screen. */
+  --tools-h: 46px;
   display: grid;
   /* minmax(0, …) pins the work row to the viewport even when the rail's
      content is taller, so the floating view controls stay on screen. */
   grid-template:
-    var(--topbar-h) var(--tabs-h) minmax(0, 1fr)
+    var(--topbar-h) var(--tools-h) minmax(0, 1fr)
     / var(--rail-w) minmax(0, 1fr);
   height: 100vh;
 }
-.app:has(> .tab-strip) {
-  --tabs-h: 38px;
+/* The start screen has no tools. */
+.app.no-document {
+  --tools-h: 0px;
+}
+.app.no-document > .empty {
+  grid-column: 1 / 3;
 }
 
 /* The side panel's width lives here (one value drives the panel and the
@@ -206,22 +210,19 @@ kbd {
 .app:has(.side-panel[data-tabs="4"]) {
   --panel-w: 284px;
 }
-.app:has(.side-panel.wide) {
+.app:has(.side-panel[data-tabs="5"]) {
+  --panel-w: 356px;
+}
+.app:has(.side-panel.wide:not([data-tabs="5"])) {
   --panel-w: 300px;
 }
 
 /* Tab strip ------------------------------------------------------------ */
 
 .tab-strip {
-  grid-area: 2 / 2 / 3 / 3;
-  z-index: 35;
   display: flex;
   align-items: center;
-  gap: 4px;
   min-width: 0;
-  padding: 0 8px;
-  background: var(--topbar-bg);
-  border-bottom: 1px solid var(--topbar-border);
 }
 .tab-list {
   display: flex;
@@ -236,7 +237,7 @@ kbd {
   align-items: center;
   min-width: 96px;
   max-width: 220px;
-  height: 30px;
+  height: 34px;
   border-radius: var(--r-md);
   color: var(--topbar-muted);
   transition: background var(--t-fast);
@@ -279,8 +280,7 @@ kbd {
   border-radius: 50%;
   background: var(--accent);
 }
-.doc-tab-close,
-.tab-add {
+.doc-tab-close {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -294,12 +294,7 @@ kbd {
   color: var(--topbar-muted);
   cursor: pointer;
 }
-.tab-add {
-  width: 28px;
-  height: 28px;
-}
-.doc-tab-close:hover,
-.tab-add:hover {
+.doc-tab-close:hover {
   background: var(--rail-hover-bg);
   color: var(--topbar-fg);
 }
@@ -317,31 +312,20 @@ kbd {
   border-bottom: 1px solid var(--topbar-border);
 }
 
-/* Start and end share the free space so the search sits near the middle;
-   when space runs out the file name truncates first, never the actions. */
-.topbar-start,
-.topbar-end {
+.topbar-docs {
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
-}
-
-.topbar-start {
-  flex: 1 1 0;
+  gap: 6px;
 }
 
 .topbar-end {
-  flex: 1 0 auto;
-  justify-content: flex-end;
-}
-
-.topbar-brand {
-  flex: 0 0 auto;
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-right: 6px;
+  gap: 2px;
+  margin-left: auto;
 }
 
 /* The mark sits centered over the rail so the two read as one column. */
@@ -351,7 +335,7 @@ kbd {
   justify-content: center;
   width: var(--rail-w);
   height: var(--topbar-h);
-  margin-right: -10px;
+  margin-right: -12px;
 }
 
 .topbar-logo span {
@@ -371,102 +355,6 @@ kbd {
   letter-spacing: -0.01em;
   color: var(--topbar-fg);
   white-space: nowrap;
-}
-
-.topbar-divider {
-  flex: 0 0 auto;
-  width: 1px;
-  height: 20px;
-  margin: 0 6px;
-  background: var(--topbar-border);
-}
-
-.topbar-file {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.topbar-file-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--topbar-fg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* "Edited" status — tells the user there are changes to download. */
-.topbar-status {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: var(--r-pill);
-  background: var(--topbar-btn-bg);
-  color: var(--topbar-muted);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.topbar-status::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-/* Search-style launcher for the command palette (Acrobat's "find a tool"). */
-.topbar-search {
-  flex: 0 1 340px;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 8px 0 12px;
-  border: 1px solid var(--topbar-border);
-  border-radius: var(--r-pill);
-  background: var(--bg);
-  color: var(--topbar-muted);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    border-color var(--t-fast),
-    background var(--t-fast);
-}
-
-.topbar-search:hover {
-  border-color: var(--border-strong);
-  background: var(--surface);
-}
-
-.topbar-search-label {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.topbar-search kbd {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  border: 1px solid var(--topbar-border);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-  color: var(--topbar-muted);
-  font-size: 11px;
-}
-
-.topbar-group {
-  display: flex;
-  align-items: center;
-  gap: 2px;
 }
 
 .topbar-btn {
@@ -508,26 +396,33 @@ kbd {
   padding: 0;
 }
 
-/* The one primary action on screen. */
-.topbar-btn.is-primary {
-  margin-left: 6px;
-  padding: 0 16px;
+/* The one primary action on screen, and its other formats behind the arrow. */
+.download-split {
+  display: flex;
+  margin-left: 8px;
+}
+.download-split .topbar-btn {
   background: var(--accent);
   color: var(--accent-fg);
   font-weight: 600;
 }
-
-.topbar-btn.is-primary:hover:not(:disabled) {
+.download-split .topbar-btn:hover:not(:disabled) {
   background: var(--accent-hover);
 }
-
-.topbar-btn.is-primary:disabled {
-  opacity: 1;
-  background: var(--topbar-btn-bg);
-  color: var(--fg-faint);
+.download-split .topbar-btn:disabled {
+  opacity: 0.75;
 }
-
-.topbar-download[data-state="done"] {
+.topbar-btn.topbar-download {
+  padding: 0 12px 0 14px;
+  border-radius: var(--r-pill) 0 0 var(--r-pill);
+}
+.topbar-btn.topbar-download-more {
+  width: 32px;
+  padding: 0 4px 0 0;
+  border-left: 1px solid color-mix(in oklch, var(--accent-fg) 35%, transparent);
+  border-radius: 0 var(--r-pill) var(--r-pill) 0;
+}
+.download-split[data-state="done"] .topbar-btn {
   background: oklch(52% 0.13 155);
 }
 
@@ -539,40 +434,20 @@ kbd {
   animation: check-pop 0.3s ease both;
 }
 
-/* The file name outranks a centered search box. */
-@media (max-width: 1560px) {
-  .topbar-end {
-    flex-grow: 0;
-  }
-}
-/* Narrower windows: secondary actions collapse to icons (names stay in the
-   accessible label and tooltip). */
-@media (max-width: 1320px) {
-  .topbar-search {
-    flex-basis: 260px;
-  }
-  .topbar-btn.is-collapsible > span {
+/* Narrower windows: the tabs get the room, and secondary names go (they stay in the
+   tooltip and the accessible label). */
+@media (max-width: 1000px) {
+  .topbar-search > span {
     display: none;
   }
-  .topbar-btn.is-collapsible {
+  .topbar-search {
     width: 34px;
     padding: 0;
   }
 }
-@media (max-width: 1100px) {
-  .topbar-search-label,
-  .topbar-search kbd {
-    display: none;
-  }
-  .topbar-search {
-    flex: 0 0 34px;
-    padding: 0;
-    justify-content: center;
-  }
-}
-@media (max-width: 900px) {
-  .topbar-status,
-  .topbar-app-name {
+@media (max-width: 720px) {
+  .topbar-download > span,
+  .topbar-new > span {
     display: none;
   }
 }
@@ -597,7 +472,6 @@ kbd {
   color: var(--fg);
 }
 
-.bottombar-view,
 .bottombar-pages {
   display: flex;
   align-items: center;
@@ -785,202 +659,204 @@ kbd {
   border-right: 1px solid var(--rail-border);
 }
 
-/* Rail popovers are non-modal: their click-away layer shouldn't blur the page. */
-.ocr-menu-anchor > .palette-backdrop {
-  backdrop-filter: none;
-  animation: none;
-}
-
 .rail-btn {
-  position: relative;
   flex: 0 0 auto;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  gap: 4px;
+  width: 64px;
+  height: 56px;
+  padding: 0;
   border: 0;
   border-radius: var(--r-md);
   background: transparent;
   color: var(--rail-fg);
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
   transition:
     background var(--t-fast),
     color var(--t-fast);
 }
-
-.rail-btn:hover:not(:disabled) {
+.rail-btn:hover {
   background: var(--rail-hover-bg);
   color: var(--fg);
 }
-
 .rail-btn.active {
   background: var(--rail-active-bg);
   color: var(--rail-active-fg);
 }
 
-/* Active indicator bar on the rail's edge, so the current tool is findable
-   without relying on the tint alone. */
-.rail-btn.active::before {
-  content: "";
-  position: absolute;
-  left: -10px;
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent);
-}
-
-.rail-btn:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
-}
-
-.rail-btn:disabled.active {
-  background: transparent;
-  color: var(--rail-fg);
-}
-
-.rail-btn:disabled.active::before {
-  display: none;
-}
-
-/* Tooltip: label + shortcut, shown on hover and on keyboard focus. Fixed
-   positioning (set from the button rect in RailButton) keeps it above the
-   canvas and side panel regardless of stacking. */
-.rail-tip {
-  position: fixed;
-  z-index: 100;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px 6px 10px;
-  border-radius: var(--r-md);
-  background: var(--ftb-bg);
-  color: var(--ftb-fg);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  box-shadow: var(--shadow-float);
-  pointer-events: none;
-  transform: translateY(-50%);
-  animation: rail-tip-in 120ms ease both;
-}
-
-.rail-tip kbd {
-  padding: 1px 5px;
-  border: 1px solid var(--ftb-border);
-  border-radius: var(--r-sm);
-  color: oklch(78% 0.005 260);
-  font-size: 10px;
-}
-
-@keyframes rail-tip-in {
-  from {
-    opacity: 0;
-    transform: translate(-4px, -50%);
-  }
-}
-
-.rail-divider {
-  flex: 0 0 auto;
-  width: 28px;
-  height: 1px;
-  background: var(--rail-border);
-  margin: 6px 0;
-}
-
-@media (max-height: 960px) {
-  .tool-rail {
-    gap: 0;
-    padding: 6px 0;
-  }
-  .rail-btn {
-    height: 36px;
-  }
-  .rail-btn.active::before {
-    top: 8px;
-    bottom: 8px;
-  }
-  .rail-divider {
-    margin: 4px 0;
-  }
-}
-
-@media (max-height: 760px) {
-  .rail-btn {
-    height: 30px;
-  }
-  .rail-btn.active::before {
-    top: 6px;
-    bottom: 6px;
-  }
-  .rail-divider {
-    margin: 2px 0;
-  }
-}
-
-/* Too short for every tool: let the rail scroll rather than cut tools off. */
-@media (max-height: 660px) {
+/* Too short for every group: let the rail scroll rather than cut any off. */
+@media (max-height: 460px) {
   .tool-rail {
     overflow-y: auto;
     scrollbar-width: none;
   }
 }
 
-/* Active-tool bar: names the current tool, says how to use it, offers a way
-   out. Floats at the top of the canvas while any tool other than Select is on. */
-.tool-hint {
-  grid-area: 3 / 2 / 4 / 3;
-  align-self: start;
-  justify-self: center;
-  z-index: 45;
+/* Tool row: the open group's tools, and how to use the one that is on ----- */
+
+.tool-row {
+  grid-area: 2 / 2 / 3 / 3;
+  z-index: 40;
   display: flex;
   align-items: center;
-  gap: 10px;
-  max-width: calc(100% - 32px - var(--panel-w));
-  margin-top: 12px;
-  margin-left: var(--panel-w);
-  padding: 5px 5px 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  background: var(--surface);
-  box-shadow: var(--shadow-float);
+  gap: 12px;
+  min-width: 0;
+  padding: 0 12px 0 8px;
+  background: var(--topbar-bg);
+  border-bottom: 1px solid var(--topbar-border);
+}
+/* In a narrow window the tools scroll sideways; the way out of a tool never does. */
+.tool-scroller {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.tool-row-tools {
+  padding: 4px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* A tool that gets the focus comes clear of the arrows. */
+  scroll-padding-inline: 48px;
+}
+.tool-row-content {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+}
+.tool-more {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  width: 48px;
+  padding: 0 4px;
+  border: 0;
+  color: var(--fg);
+  cursor: pointer;
+}
+.tool-more.before {
+  left: 0;
+  background: linear-gradient(to left, transparent, var(--topbar-bg) 45%);
+}
+.tool-more.after {
+  right: 0;
+  justify-content: flex-end;
+  background: linear-gradient(to right, transparent, var(--topbar-bg) 45%);
+}
+.tool-target {
+  padding: 0 4px 0 6px;
+  color: var(--fg-muted);
   font-size: 13px;
-  animation: tool-hint-in 160ms ease both;
-  /* Informational: let drags on the page underneath through (Done opts back in). */
-  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-
-.tool-hint-icon {
-  flex: 0 0 auto;
+.tool-btn {
+  flex: none;
   display: inline-flex;
-  color: var(--accent);
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--rail-fg);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--t-fast),
+    color var(--t-fast);
 }
-
-.tool-hint-name {
-  flex: 0 0 auto;
-  font-weight: 600;
+.tool-btn:focus-visible,
+.rail-btn:focus-visible {
+  outline-offset: -2px;
+}
+.tool-btn:hover:not(:disabled) {
+  background: var(--rail-hover-bg);
   color: var(--fg);
 }
+.tool-btn.danger:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--error) 12%, transparent);
+  color: var(--error);
+}
+.tool-btn.active {
+  background: var(--rail-active-bg);
+  color: var(--rail-active-fg);
+}
+.tool-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.tool-badge {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+.menu-chevron {
+  margin-left: -2px;
+  opacity: 0.7;
+}
+.tool-split {
+  flex: none;
+  display: inline-flex;
+}
+.tool-split > .tool-btn:first-child {
+  padding-right: 4px;
+}
+.tool-split > .tool-btn + .tool-btn {
+  padding: 0 6px;
+}
+.tool-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--border);
+}
 
+.tool-hint {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: max-content;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.tool-hint:has(.tool-hint-text) {
+  min-width: 90px;
+}
 .tool-hint-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--fg-muted);
 }
-
+.tool-hint-progress {
+  font-variant-numeric: tabular-nums;
+}
 .tool-hint-done {
-  flex: 0 0 auto;
-  pointer-events: auto;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 28px;
-  padding: 0 6px 0 12px;
+  padding: 0 8px 0 12px;
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
   background: var(--surface);
@@ -988,13 +864,10 @@ kbd {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background var(--t-fast);
 }
-
 .tool-hint-done:hover {
   background: var(--topbar-btn-bg);
 }
-
 .tool-hint-done kbd {
   padding: 0 5px;
   border: 1px solid var(--border);
@@ -1004,18 +877,91 @@ kbd {
   font-size: 10px;
   font-weight: 500;
 }
-
-@keyframes tool-hint-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
-
 @media (max-width: 900px) {
   .tool-hint-text {
     display: none;
   }
+  .tool-hint:has(.tool-hint-text) {
+    min-width: max-content;
+  }
+}
+
+/* Menus (MenuButton) ----------------------------------------------------- */
+
+.menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+.menu {
+  position: fixed;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  min-width: 232px;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  color: var(--fg);
+}
+.menu-item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item > svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+.menu-item:hover:not(:disabled) {
+  background: var(--rail-hover-bg);
+}
+.menu-item:focus-visible {
+  outline-offset: -2px;
+}
+.menu-item:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.menu-item-text {
+  flex: 1;
+}
+.menu-item small {
+  display: block;
+  margin-top: 1px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+.menu-item kbd {
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+.menu-label {
+  padding: 8px 10px 4px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.menu-note {
+  margin: 4px 10px 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 /* Empty state ---------------------------------------------------------- */
@@ -1317,7 +1263,8 @@ kbd {
 .toaster {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  /* Above the view controls, which they would cover in a narrow window. */
+  bottom: 74px;
   /* Above dialogs (95-97): some report problems while they stay open. */
   z-index: 98;
   display: flex;
@@ -2026,21 +1973,6 @@ kbd {
   animation: ocr-spin 0.9s linear infinite;
 }
 
-.ocr-cancel {
-  margin-left: 6px;
-  padding: 4px 10px;
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  color: var(--fg);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.ocr-cancel:hover {
-  background: var(--surface-2, rgba(255, 255, 255, 0.08));
-}
-
 /* In-toast download bar (AI model load). Sticky toast carries a 0..1 progress. */
 .toast.toast-progress {
   position: relative;
@@ -2059,10 +1991,10 @@ kbd {
   min-width: 4px;
 }
 
-/* Model-load bar inside the OCR popover, between the engine pills and divider. */
+/* Model-load bar in the Scan to text menu, under the engine pills. */
 .ocr-model-load {
   height: 4px;
-  margin: 0 0 10px; /* 10px matches .ocr-menu-divider bottom-margin rhythm */
+  margin: 0 6px 8px;
   border-radius: var(--r-sm);
   background: var(--border);
   overflow: hidden;
@@ -2076,48 +2008,24 @@ kbd {
   min-width: 4px; /* always visible even at fraction ≈ 0 */
 }
 
-/* ── OCR popover menu ──────────────────────────────────────────────────── */
+/* ── Scan to text menu ─────────────────────────────────────────────────── */
 
-.ocr-menu-anchor {
-  /* Makes the popover position:absolute relative to the trigger button. */
-  position: relative;
-}
-
-.ocr-menu-popover {
-  position: absolute;
-  /* The 40px button is centered in the rail; this clears the rail's edge by 8px. */
-  left: calc(100% + (var(--rail-w) - 40px) / 2 + 8px);
-  top: 0;
-  z-index: 95; /* above canvas (40), format bar (60), palette-backdrop (90) */
-  width: 232px;
-  padding: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-float);
-  color-scheme: light;
-}
-
-.ocr-menu-label {
-  display: block;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--fg-muted);
-  margin-bottom: 6px;
+.ocr-menu {
+  width: 348px;
 }
 
 .ocr-engine-pills {
   display: flex;
   gap: 4px;
-  margin-bottom: 10px;
+  margin: 0 6px 6px;
 }
 
 .ocr-engine-pill {
-  /* Mirrors .sig-tabs button pattern — exclusive toggle pills. */
-  flex: 1;
-  padding: 5px 0;
+  /* Mirrors .sig-tabs button pattern — exclusive toggle pills. As wide as their
+     name needs, sharing what is left. */
+  flex: 1 1 auto;
+  padding: 5px 10px;
+  white-space: nowrap;
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
   background: transparent;
@@ -2141,56 +2049,8 @@ kbd {
   cursor: not-allowed;
 }
 
-.ocr-menu-divider {
-  /* Horizontal equivalent of .rail-divider (which is vertical). */
-  height: 1px;
-  background: var(--border);
-  margin: 8px 0 10px;
-}
-
-.ocr-scope-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--fg);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--t-fast);
-}
-
-.ocr-scope-btn:hover:not(:disabled) {
-  background: var(--bg-subtle);
-}
-
-.ocr-scope-btn:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
-}
-
-.ocr-menu-progress {
-  /* Inline variant of .ocr-overlay-card — sits in-flow inside the popover. */
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 9px 10px;
-  background: var(--surface-glass);
-  backdrop-filter: blur(16px);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  font-size: 12px;
-  color: var(--fg);
-  font-variant-numeric: tabular-nums;
-}
-
 .ocr-menu-hint {
-  margin: 6px 0 0;
+  margin: 2px 10px 6px;
   font-size: 11px;
   color: var(--fg-faint);
   line-height: 1.4;
@@ -2460,23 +2320,6 @@ kbd {
   box-shadow: 0 1px 4px oklch(0% 0 0 / 0.25);
 }
 
-/* How many comments the document has, on the rail's Comments button. */
-.rail-badge {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  min-width: 15px;
-  padding: 0 4px;
-  border-radius: var(--r-pill);
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 15px;
-  text-align: center;
-  pointer-events: none;
-}
-
 /* Annotate drag overlay (highlight/underline/strikeout/comment) --------- */
 .annotate-layer,
 .ink-layer,
@@ -2535,55 +2378,6 @@ kbd {
   border-color: oklch(55% 0.18 50 / 0.7);
 }
 
-/* Per-page actions bar (rotate/crop/delete) ----------------------------- */
-.page-actions-bar {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 6;
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--surface-glass);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-}
-.page-actions-bar button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--fg);
-  cursor: pointer;
-  transition: background var(--t-fast);
-}
-.page-actions-bar button:hover {
-  background: oklch(60% 0.02 250 / 0.14);
-}
-.page-actions-bar button.active {
-  background: oklch(60% 0.12 250 / 0.2);
-}
-.page-actions-bar button.danger:hover {
-  background: var(--error);
-  color: white;
-}
-
-.page-actions-bar {
-  transform-origin: top right;
-}
-.page-actions-bar button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.page-actions-bar button.danger:disabled:hover {
-  background: transparent;
-  color: var(--fg);
-}
 /* Bar of the crop and page size tools, above the view controls. */
 .page-tool-bar {
   position: fixed;
@@ -2712,7 +2506,7 @@ kbd {
 /* Page organizer panel -------------------------------------------------- */
 .page-panel {
   position: fixed;
-  top: calc(var(--topbar-h) + var(--tabs-h));
+  top: calc(var(--topbar-h) + var(--tools-h));
   left: var(--rail-w);
   bottom: 0;
   width: 168px;
@@ -2847,7 +2641,7 @@ kbd {
 /* Find bar -------------------------------------------------------------- */
 .find-bar {
   position: fixed;
-  top: calc(var(--topbar-h) + var(--tabs-h) + 12px);
+  top: calc(var(--topbar-h) + var(--tools-h) + 12px);
   right: 16px;
   z-index: 80;
   display: flex;
@@ -3465,7 +3259,7 @@ kbd {
 
 .recovery-banner {
   position: fixed;
-  top: calc(var(--topbar-h) + var(--tabs-h) + 8px);
+  top: calc(var(--topbar-h) + var(--tools-h) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 70;
@@ -3506,7 +3300,7 @@ kbd {
    "Pages | Bookmarks" switch; the page panel is re-seated inside it. */
 .side-panel {
   position: fixed;
-  top: calc(var(--topbar-h) + var(--tabs-h));
+  top: calc(var(--topbar-h) + var(--tools-h));
   left: var(--rail-w);
   bottom: 0;
   width: var(--panel-w);
@@ -4020,15 +3814,6 @@ p.page-sel-error {
   margin-right: auto;
   color: var(--error);
 }
-.stamp-on {
-  margin-left: auto;
-  padding: 1px 6px;
-  border-radius: var(--r-pill);
-  background: var(--fg);
-  color: var(--surface);
-  font-size: 10px;
-  font-weight: 600;
-}
 .stamp-tokens .stamp-note {
   margin: 0;
 }
@@ -4110,23 +3895,14 @@ p.page-sel-error {
   );
 }
 
-/* Rail popover additions (shares .ocr-menu-popover / .ocr-scope-btn). */
 .redact-menu {
   width: 264px;
-}
-.redact-kbd {
-  margin-left: auto;
-  padding: 1px 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  font: 11px var(--font-mono);
-  color: var(--fg-muted);
 }
 .redact-check {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 2px;
+  gap: 10px;
+  padding: 6px 10px;
   font-size: 13px;
   color: var(--fg);
   cursor: pointer;
@@ -4134,9 +3910,6 @@ p.page-sel-error {
 .redact-check input {
   margin: 0;
   accent-color: var(--fg);
-}
-.redact-status {
-  margin: 0 0 6px;
 }
 
 /* Search & redact dialog. */
@@ -4274,10 +4047,6 @@ p.page-sel-error {
 
 /* Viewer comfort: view controls, hand tool, full screen, attachments, layers ---- */
 
-:root[data-theme="dark"] .ocr-menu-popover {
-  color-scheme: dark;
-}
-
 .find-bar .find-toggle.active {
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -4305,14 +4074,13 @@ p.page-sel-error {
 /* Full screen: the document alone. Chrome returns when the browser leaves
    full screen (Esc), restoring the sidebar exactly as it was. */
 .app.is-fullscreen {
-  --tabs-h: 0px;
+  --tools-h: 0px;
   grid-template: 1fr / 1fr;
 }
 .app.is-fullscreen > .topbar,
-.app.is-fullscreen > .tab-strip,
 .app.is-fullscreen > .tool-rail,
+.app.is-fullscreen > .tool-row,
 .app.is-fullscreen > .bottombar,
-.app.is-fullscreen > .tool-hint,
 .app.is-fullscreen .side-panel {
   display: none;
 }
@@ -5115,13 +4883,9 @@ p.page-sel-error {
   user-select: none;
 }
 
-/* Shapes & stamps rail popover ------------------------------------------- */
+/* Shapes and stamps menus ------------------------------------------------ */
 .shapes-menu {
   width: 276px;
-  /* The button sits low in the rail: grow the popover upward so it never
-     runs off the bottom of the window. */
-  top: auto;
-  bottom: 0;
 }
 .shapes-grid {
   display: grid;
@@ -5153,7 +4917,7 @@ p.page-sel-error {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  margin-top: 4px;
+  padding: 4px;
 }
 .stamp-chip {
   padding: 3px 7px;

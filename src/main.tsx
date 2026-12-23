@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { IconTheme } from "./components/icons";
 import "./styles.css";
 import { injectPreconnect } from "./lib/fonts";
 import { installStaleChunkReload } from "./lib/staleChunkReload";
@@ -15,6 +16,8 @@ if (!rootElement) throw new Error("Root element #root not found");
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <IconTheme>
+      <App />
+    </IconTheme>
   </StrictMode>,
 );

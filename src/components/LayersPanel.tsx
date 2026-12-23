@@ -76,7 +76,7 @@ export function LayersPanel({ pdf }: Props) {
                 onClick={() => toggleFolder(folderPath)}
               >
                 <ChevronRight
-                  size={13}
+                  size={14}
                   className={"layer-twisty" + (open ? " open" : "")}
                   aria-hidden="true"
                 />

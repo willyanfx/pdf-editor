@@ -28,23 +28,23 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
 }
 
 async function pickShape(page: Page, name: string) {
-  await page.getByRole("button", { name: "Shapes & stamps" }).click();
-  await page
-    .getByRole("dialog", { name: "Shapes and stamps" })
-    .getByRole("button", { name })
-    .click();
+  await page.getByRole("button", { name: "Comment tools" }).click();
+  await page.getByRole("button", { name: "Shapes", exact: true }).click();
+  await page.getByRole("dialog", { name: "Shapes" }).getByRole("button", { name }).click();
 }
 
 async function pickStamp(page: Page, label: string) {
-  await page.getByRole("button", { name: "Shapes & stamps" }).click();
+  await page.getByRole("button", { name: "Comment tools" }).click();
+  await page.getByRole("button", { name: "Stamp", exact: true }).click();
   await page
-    .getByRole("dialog", { name: "Shapes and stamps" })
+    .getByRole("dialog", { name: "Stamps" })
     .getByRole("button", { name: label, exact: true })
     .click();
 }
 
 async function openPanel(page: Page) {
-  await page.getByRole("button", { name: "Comments panel" }).click();
+  await page.getByRole("button", { name: "Comment tools" }).click();
+  await page.getByRole("button", { name: "All comments" }).click();
   await expect(page.getByRole("tab", { name: "Comments", selected: true })).toBeVisible();
 }
 
@@ -91,7 +91,7 @@ test("every shape tool draws a mark that shows up in the panel", async ({ page }
   await page.mouse.dblclick(...at(480, 360));
 
   await pickStamp(page, "APPROVED");
-  await page.mouse.click(...at(300, 560)); // clear of the floating view controls
+  await page.mouse.click(...at(300, 530)); // clear of the floating view controls
 
   const rows = page.locator(".cm-row");
   await expect(rows).toHaveCount(7);
@@ -146,7 +146,7 @@ test("the command palette downloads with comments kept or flattened, whatever th
 
   const run = async (label: string) => {
     await page.keyboard.press("ControlOrMeta+k");
-    await page.getByPlaceholder("Type a command…").fill(label);
+    await page.getByRole("combobox", { name: "Search commands" }).fill(label);
     const [dl] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("option", { name: label }).first().click(),
@@ -168,7 +168,7 @@ test("filters and sort narrow the list", async ({ page }) => {
   await drag(page, [300, 300], [400, 360]);
   await pickStamp(page, "DRAFT");
   const box = (await page.locator('.page-shell[data-page-index="0"]').boundingBox())!;
-  await page.mouse.click(box.x + 300 * (box.width / 800), box.y + 560 * (box.width / 800));
+  await page.mouse.click(box.x + 300 * (box.width / 800), box.y + 500 * (box.width / 800));
   await openPanel(page);
   await expect(page.locator(".cm-row")).toHaveCount(3);
 
@@ -258,7 +258,9 @@ test("shapes drawn while zoomed are stored in unzoomed page space", async ({ pag
   await drag(page, [100, 300], [300, 380]);
 
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Type a command…").fill("Download with editable comments");
+  await page
+    .getByRole("combobox", { name: "Search commands" })
+    .fill("Download with editable comments");
   const [dl] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("option", { name: "Download with editable comments" }).first().click(),

@@ -14,23 +14,23 @@ Every file you open stays on your machine. pdf-editor runs entirely in the brows
 
 - Multi-page PDF rendering via `pdfjs-dist` with virtual scrolling (only visible pages + 3 overscan pages are mounted)
 - CSS-transform zoom: fit-width, fit-page, discrete presets (50 %–400 %), pinch-to-zoom, and `Cmd`+`-`/`+`/`0`
-- Top-bar page-jump widget (type a number, press `Enter`, or use chevrons)
+- Page-jump control in the floating view bar (type a number, press `Enter`, or use the arrows)
 - Whole-window drag-and-drop to open a file from anywhere
-- **Two-page view** — pages side by side, with an optional cover page (first page alone on the right); page stepping moves a row at a time
-- **Dark theme** — follows the OS setting until you toggle it from the top bar; the page itself stays white
+- **Two-page view** — pages side by side, with an optional cover page (first page alone on the right); page stepping moves a row at a time. In the zoom menu, with full screen
+- **Dark theme** — follows the OS setting until you pick one in Settings; the page itself stays white
 - **Full screen** (`F`) — just the document; `Esc` brings the chrome back
 - **Hand tool** — drag to pan, or hold `Space` in any tool
 - **Attachments and Layers panels** — appear in the sidebar when the PDF has embedded files (save them to disk) or optional-content layers (show/hide them; a viewing aid, the download keeps the file's own defaults)
 
 ### Editing
 
-- **Edit existing text** — click any text on the page to lift it into a rich-text editor; original glyphs are hidden under a background-sampled cover rectangle
+- **Edit existing text** — double-click any text on the page (or pick Edit text and click it) to lift it into a rich-text editor; original glyphs are hidden under a background-sampled cover rectangle
 - **Add text boxes** — drag to draw a box (or click for a default size); immediately focused for typing
 - **Rich-text formatting** — per-run bold, italic, color, font size (8–64 px), text alignment, and font family (3 built-in PDF fonts + ~150 searchable Google Fonts with live CSS loading and subsetting on export)
 - **Replace images** — click any embedded PDF image to swap it with a PNG or JPEG from disk
 - **Add images** — drag-and-drop or file-picker; placed as a draggable/resizable overlay
 - **Freehand ink drawing** — pointer/stylus strokes stored as polylines
-- **Markup annotations** — highlight (yellow), underline (red), and strikeout bands
+- **Markup annotations** — highlight (yellow), underline (red), and strikeout bands; the tool stays on until `Esc`
 - **Notes** — press `C` and click to write a note right on the page; add one to any highlight, shape or stamp; `N` / `Shift+N` step through them
 - **Shapes & stamps** — line, arrow, rectangle, oval, polygon and revision-cloud tools (Shift snaps lines to 45°), plus the 14 standard PDF stamps (Approved, Draft, Confidential, …)
 - **Comments panel** — sidebar tab listing every comment and markup with search, filters (type, status, author, this page) and sorting; open one to edit its note, reply, and set a review status (Accepted / Rejected / Cancelled / Completed)
@@ -66,8 +66,10 @@ Every file you open stays on your machine. pdf-editor runs entirely in the brows
 - **Page size** — drag a page's edges like an artboard (Shift keeps the shape, Alt works from the centre), type a size or pick a standard one; or scale the contents to a new size on one, several or all pages
 - **Dropped images** — place them on the page, or add each one as a new page after the page they were dropped on
 - **Keyboard shortcuts** — for every tool and common action; press `?` for the searchable list
+- **Six tool groups** — Select, Edit, Comment, Sign, Pages and More; one row above the page shows the labelled tools of the open group
+- **New menu** — open files, start a blank PDF, combine files, or open from a link, each in its own tab
 - **Tabs** — several documents open at once, each with its own edits and undo history; unsaved work in all of them can be recovered
-- **Settings** — tabs, comments, OCR engine, theme and layout, plus a troubleshooting page with browser checks and resets
+- **Settings** — comments, OCR engine, theme and layout, plus a troubleshooting page with browser checks and resets
 - **Unsaved-changes guard** — browser prompts before navigating away if there are pending edits
 
 ---
@@ -76,7 +78,7 @@ Every file you open stays on your machine. pdf-editor runs entirely in the brows
 
 ```mermaid
 flowchart TD
-    Shell["App Shell\nTopBar / ToolRail / BottomBar / Toaster"]
+    Shell["App Shell\nTopBar / ToolRail / ToolRow / BottomBar / Toaster"]
     Viewer["PdfViewer\nvirtual scrolling + zoom"]
     Layers["Editing Layers\nEditableLayer / OcrLayer / InkLayer\nAnnotateLayer / TextDrawLayer"]
     Store["Zustand Store\nuseEditorStore + useToastStore"]
@@ -203,8 +205,8 @@ src/
 │   ├── PdfViewer.tsx    # Virtualised page renderer + OCR orchestration
 │   ├── EditableLayer.tsx
 │   ├── OcrLayer.tsx / OcrMenu.tsx
-│   ├── ToolRail.tsx / RailButton.tsx
-│   ├── TopBar.tsx / BottomBar.tsx
+│   ├── ToolRail.tsx / ToolRow.tsx / toolCatalog.tsx
+│   ├── TopBar.tsx / NewMenu.tsx / DownloadButton.tsx / BottomBar.tsx
 │   ├── CommandPalette.tsx / FindBar.tsx
 │   ├── SignatureModal.tsx / SplitDialog.tsx
 │   └── ...

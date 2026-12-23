@@ -16,7 +16,7 @@ async function openFixture(page: Page) {
 
 async function runCommand(page: Page, label: string) {
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Type a command…").fill(label);
+  await page.getByRole("combobox", { name: "Search commands" }).fill(label);
   await page.getByRole("option", { name: label }).first().click();
 }
 

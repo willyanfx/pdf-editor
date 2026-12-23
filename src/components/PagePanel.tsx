@@ -181,7 +181,7 @@ export function PagePanel(_props: Props) {
             }
           }}
         >
-          <Plus size={10} aria-hidden="true" />
+          <Plus size={12} aria-hidden="true" />
           <span>Add here</span>
         </button>
         {isMenuOpen && <InsertMenu position={gapIndex} onClose={() => setActiveInsertGap(null)} />}
@@ -252,7 +252,7 @@ export function PagePanel(_props: Props) {
               }}
               onKeyDown={(e) => onRowKeyDown(e, origIndex, pos)}
             >
-              <GripVertical size={13} className="page-thumb-grip" aria-hidden="true" />
+              <GripVertical size={14} className="page-thumb-grip" aria-hidden="true" />
               <Thumbnail
                 key={layerVersion}
                 pageNumber={origIndex + 1}
@@ -272,7 +272,7 @@ export function PagePanel(_props: Props) {
                   deletePage(origIndex);
                 }}
               >
-                <Trash2 size={13} aria-hidden="true" />
+                <Trash2 size={14} aria-hidden="true" />
               </button>
             </div>
 

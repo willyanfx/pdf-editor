@@ -1,11 +1,10 @@
+import { sizeOptions } from "../lib/fontSizes";
 import { Bold, Italic, AlignLeft, AlignCenter, AlignRight } from "lucide-react";
 import type { TextEdit, TextRun } from "../store/useEditorStore";
 import { useEditorStore } from "../store/useEditorStore";
 import { applyFormatToRange } from "../lib/richText";
 import { FontPicker } from "./FontPicker";
 export { cssFontStack } from "../lib/fonts";
-
-const SIZES = [8, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64];
 
 type Props = {
   edit: TextEdit;
@@ -70,9 +69,9 @@ export function TextFormatToolbar({ edit, getSelectionRange }: Props) {
           applyRunStyle({ fontSize: size }, { fontSize: size });
         }}
       >
-        {SIZES.map((s) => (
+        {sizeOptions(edit.fontSize).map((s) => (
           <option key={s} value={s}>
-            {s}
+            {Math.round(s)}
           </option>
         ))}
       </select>
@@ -88,7 +87,7 @@ export function TextFormatToolbar({ edit, getSelectionRange }: Props) {
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => applyRunStyle({ bold: !isActive("bold", edit.bold) }, { bold: !edit.bold })}
       >
-        <Bold size={15} aria-hidden="true" />
+        <Bold size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -101,7 +100,7 @@ export function TextFormatToolbar({ edit, getSelectionRange }: Props) {
           applyRunStyle({ italic: !isActive("italic", edit.italic) }, { italic: !edit.italic })
         }
       >
-        <Italic size={15} aria-hidden="true" />
+        <Italic size={16} aria-hidden="true" />
       </button>
 
       <span className="tft-divider" />
@@ -114,7 +113,7 @@ export function TextFormatToolbar({ edit, getSelectionRange }: Props) {
         aria-pressed={edit.align === "left"}
         onClick={() => updateEdit(edit.id, { align: "left" })}
       >
-        <AlignLeft size={15} aria-hidden="true" />
+        <AlignLeft size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -124,7 +123,7 @@ export function TextFormatToolbar({ edit, getSelectionRange }: Props) {
         aria-pressed={edit.align === "center"}
         onClick={() => updateEdit(edit.id, { align: "center" })}
       >
-        <AlignCenter size={15} aria-hidden="true" />
+        <AlignCenter size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -134,7 +133,7 @@ export function TextFormatToolbar({ edit, getSelectionRange }: Props) {
         aria-pressed={edit.align === "right"}
         onClick={() => updateEdit(edit.id, { align: "right" })}
       >
-        <AlignRight size={15} aria-hidden="true" />
+        <AlignRight size={16} aria-hidden="true" />
       </button>
 
       <span className="tft-divider" />

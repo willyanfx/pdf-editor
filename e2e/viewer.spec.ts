@@ -28,10 +28,31 @@ async function pagePositions(page: Page): Promise<Record<number, [number, number
   });
 }
 
+/** Pick something from the zoom menu, which also has the page layout. */
+async function viewMenu(page: Page, name: string) {
+  await page.locator(".bottombar-zoom-level").click();
+  await page.locator(".bottombar-zoom-menu").getByText(name, { exact: true }).click();
+}
+
 const pageReadout = (page: Page) => page.getByLabel("Page number");
 
+async function expectTwoPage(page: Page, on: boolean) {
+  await page.locator(".bottombar-zoom-level").click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Two-page view" })).toHaveAttribute(
+    "aria-checked",
+    String(on),
+  );
+  await page.keyboard.press("Escape");
+}
+
+async function toggleTheme(page: Page) {
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.locator(".palette-input").fill("dark theme");
+  await page.keyboard.press("Enter");
+}
+
 async function openSidebarTab(page: Page, name: RegExp) {
-  await page.getByRole("button", { name: "Organize pages" }).click();
+  await page.getByRole("button", { name: "Sidebar" }).click();
   await page.getByRole("tab", { name }).click();
 }
 
@@ -88,9 +109,8 @@ test("find: match case and whole words narrow the matches", async ({ page }) => 
 
 test("two-page view pairs pages, steps by row, and honours the cover page", async ({ page }) => {
   await openViewer(page);
-  const twoPage = page.getByRole("button", { name: "Two-page view" });
-  await twoPage.click();
-  await expect(twoPage).toHaveAttribute("aria-pressed", "true");
+  await viewMenu(page, "Two-page view");
+  await expectTwoPage(page, true);
 
   // Pages 1 and 2 share a row; page 3 starts the next.
   await expect.poll(async () => (await pagePositions(page))[1]).toBeTruthy();
@@ -112,7 +132,7 @@ test("two-page view pairs pages, steps by row, and honours the cover page", asyn
   await expect(pageReadout(page)).toHaveValue("1");
 
   // Cover page: page 1 alone on the right, pages 2 and 3 paired below.
-  await page.getByRole("button", { name: "Show cover page" }).click();
+  await viewMenu(page, "Show cover page");
   await expect
     .poll(async () => {
       const p = await pagePositions(page);
@@ -121,12 +141,12 @@ test("two-page view pairs pages, steps by row, and honours the cover page", asyn
     .toBe(true);
 
   // Switching back to single view keeps the page you were on.
-  await page.getByRole("button", { name: "Show cover page" }).click();
+  await viewMenu(page, "Show cover page");
   await page.getByRole("button", { name: "Next page" }).click();
   await page.getByRole("button", { name: "Next page" }).click();
   await expect(pageReadout(page)).toHaveValue("5");
-  await twoPage.click();
-  await expect(twoPage).toHaveAttribute("aria-pressed", "false");
+  await viewMenu(page, "Two-page view");
+  await expectTwoPage(page, false);
   await expect(pageReadout(page)).toHaveValue("5");
   await expect
     .poll(async () => {
@@ -201,7 +221,7 @@ test("a rotated page does not overlap its neighbour in two-page view", async ({ 
     },
     [EDITOR_STORE],
   );
-  await page.getByRole("button", { name: "Two-page view" }).click();
+  await viewMenu(page, "Two-page view");
   await expect
     .poll(async () => {
       const tops = await page
@@ -226,17 +246,16 @@ test("leaving two-page view restores the zoom the automatic fit replaced", async
   await openViewer(page);
   const level = page.locator(".bottombar-zoom-level");
   await expect(level).toHaveText("100%");
-  const twoPage = page.getByRole("button", { name: "Two-page view" });
-  await twoPage.click();
+  await viewMenu(page, "Two-page view");
   await expect(level).toHaveText("Fit width");
-  await twoPage.click();
+  await viewMenu(page, "Two-page view");
   await expect(level).toHaveText("100%");
 
   // A zoom the user picks while in two-page view is theirs to keep.
-  await twoPage.click();
+  await viewMenu(page, "Two-page view");
   await expect(level).toHaveText("Fit width");
   await page.getByRole("button", { name: "Zoom in" }).click();
-  await twoPage.click();
+  await viewMenu(page, "Two-page view");
   await expect(level).not.toHaveText("100%");
   await expect(level).not.toHaveText("Fit width");
 });
@@ -246,7 +265,7 @@ test("dark theme toggles, persists across reloads, and leaves the page white", a
   const html = page.locator("html");
   await expect(html).toHaveAttribute("data-theme", "light"); // Chromium defaults to light
 
-  await page.getByRole("button", { name: "Dark theme" }).click();
+  await toggleTheme(page);
   await expect(html).toHaveAttribute("data-theme", "dark");
   const paper = await page
     .locator('.page-shell[data-page-index="0"] .page-transform')
@@ -259,7 +278,7 @@ test("dark theme toggles, persists across reloads, and leaves the page white", a
 
   await page.reload();
   await expect(html).toHaveAttribute("data-theme", "dark");
-  await page.getByRole("button", { name: "Dark theme" }).click();
+  await toggleTheme(page);
   await expect(html).toHaveAttribute("data-theme", "light");
 });
 
@@ -273,7 +292,7 @@ test("the OS color scheme sets the initial theme", async ({ browser }) => {
 
 test("full screen hides the chrome and Esc brings it back", async ({ page }) => {
   await openViewer(page);
-  await page.getByRole("button", { name: "Full screen" }).click();
+  await viewMenu(page, "Full screen");
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
   await expect(page.locator(".topbar")).toBeHidden();
   await expect(page.locator(".tool-rail")).toBeHidden();
@@ -295,7 +314,7 @@ test("hand tool pans the stage and makes the pages inert; Space pans temporarily
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
 
-  await page.getByRole("button", { name: /^Hand tool/ }).click();
+  await page.getByRole("button", { name: "Hand", exact: true }).click();
   await expect(stage).toHaveClass(/is-hand/);
   const before = await scrollTop();
   await page.mouse.move(x, y);
@@ -305,7 +324,7 @@ test("hand tool pans the stage and makes the pages inert; Space pans temporarily
   expect(await scrollTop()).toBeGreaterThan(before + 100);
 
   // Back to Select: no hand, until Space is held.
-  await page.getByRole("button", { name: /^Select/ }).click();
+  await page.getByRole("button", { name: "Select", exact: true }).click();
   await expect(stage).not.toHaveClass(/is-hand/);
   await page.mouse.move(x, y);
   await page.keyboard.down("Space");
@@ -345,7 +364,7 @@ test("a PDF without attachments or layers has no such tabs", async ({ page }) =>
     VIEWER_PDF.replace("viewer.pdf", "smoke.pdf"),
   );
   await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: "Organize pages" }).click();
+  await page.getByRole("button", { name: "Sidebar" }).click();
   await expect(page.getByRole("tab", { name: "Bookmarks" })).toBeVisible();
   await expect(page.getByRole("tab", { name: /Attachments/ })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Layers" })).toHaveCount(0);

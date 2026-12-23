@@ -68,7 +68,7 @@ export function PageSelectionBar() {
           aria-label="Clear selection"
           onClick={() => usePageSelectionStore.getState().clearSelection()}
         >
-          <X size={13} aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
         </button>
       </div>
       <div className="page-sel-actions">

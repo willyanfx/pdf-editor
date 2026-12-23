@@ -27,7 +27,7 @@ export function useScannedPdfPrompt(file: File | null): void {
       useToastStore
         .getState()
         .addToast(
-          "This looks like a scanned PDF. Run Extract Text (OCR) to make it editable.",
+          "This looks like a scanned PDF. To edit its text, use Edit, then Scan to text.",
           "info",
           6000,
         );

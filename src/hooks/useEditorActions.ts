@@ -9,7 +9,6 @@ import {
 } from "../lib/openFiles";
 import { IMAGE_ACCEPT } from "../lib/imageFile";
 import { pickFiles } from "../lib/pickFiles";
-import { CONVERTIBLE_ACCEPT } from "../lib/fileTypes";
 import type { CompressOptions } from "../lib/compressPresets";
 import { downloadText } from "../lib/download";
 import type { ProtectOptions } from "../lib/pdfSecurity";
@@ -23,7 +22,7 @@ import { usePageStampsUi } from "../store/usePageStampsUi";
 import { defaultFormValues } from "../lib/formFields";
 import { confirmRedactions, redactedSourceFile } from "../lib/redactActions";
 import { blankRedactedTextEdits, excludeRedactedTextEdits } from "../lib/redactGeometry";
-import { newMarkMeta, useCommentsUiStore } from "../store/useCommentsUiStore";
+import { useCommentsUiStore } from "../store/useCommentsUiStore";
 import {
   confirmNotesKept,
   exportCommentsXfdf,
@@ -78,6 +77,14 @@ async function downloadFiles(files: { name: string; data: Uint8Array }[], zipNam
   downloadBlob(new Blob([buildZip(files).slice()], { type: "application/zip" }), zipName);
 }
 
+/** Wrap an export: it holds the document, and leaves out text that was only opened. */
+function exporting<A extends unknown[], T>(action: (...args: A) => Promise<T>) {
+  return holding(EXPORTING, (...args: A) => {
+    useEditorStore.getState().dropLift();
+    return action(...args);
+  });
+}
+
 /**
  * The app's "verbs" in one place. Every action reads the store imperatively via
  * `getState()` at call time, so the returned object is stable and any component
@@ -121,25 +128,6 @@ export function useEditorActions() {
   function pickImage() {
     if (!useEditorStore.getState().file) return;
     void pickFiles(IMAGE_ACCEPT, true).then((files) => addImages(files));
-  }
-
-  /** Pick non-PDF files (image/Word/Excel/HTML) and convert them into a new PDF. */
-  function convertFile() {
-    void pickFiles(CONVERTIBLE_ACCEPT, true).then(openFiles);
-  }
-
-  function addRectangle() {
-    const { selectedPageIndex, addEdit } = useEditorStore.getState();
-    addEdit({
-      id: crypto.randomUUID(),
-      type: "rectangle",
-      pageIndex: selectedPageIndex,
-      x: 100,
-      y: 120,
-      width: 180,
-      height: 80,
-      ...newMarkMeta(),
-    });
   }
 
   function extractText() {
@@ -232,6 +220,15 @@ export function useEditorActions() {
     selectEdit(null);
     scrollToPage?.(page);
     useViewerStore.setState({ pageTool: { page, kind: "size" } });
+  }
+
+  /** Drag out the part of the page to keep. */
+  function startCrop() {
+    const { file, selectedPageIndex: page, selectEdit, scrollToPage } = useEditorStore.getState();
+    if (!file) return;
+    selectEdit(null);
+    scrollToPage?.(page);
+    useViewerStore.setState({ pageTool: { page, kind: "crop" } });
   }
 
   /** Move a page's edges, leaving its contents in place. Resolves to whether it worked. */
@@ -1091,8 +1088,7 @@ export function useEditorActions() {
     openUrlDialog,
     openFromUrl,
     pickImage,
-    convertFile,
-    addRectangle,
+    startCrop,
     extractText,
     extractAllPages,
     setMode,
@@ -1107,20 +1103,20 @@ export function useEditorActions() {
     openProtectDialog,
     openHeaderFooter,
     openWatermark,
-    downloadPdf: holding(EXPORTING, downloadPdf),
-    downloadPdfFlattened: holding(EXPORTING, downloadPdfFlattened),
-    downloadPdfWithComments: holding(EXPORTING, downloadPdfWithComments),
-    downloadPdfCommentsFlattened: holding(EXPORTING, downloadPdfCommentsFlattened),
+    downloadPdf: exporting(downloadPdf),
+    downloadPdfFlattened: exporting(downloadPdfFlattened),
+    downloadPdfWithComments: exporting(downloadPdfWithComments),
+    downloadPdfCommentsFlattened: exporting(downloadPdfCommentsFlattened),
     showComments,
     importXfdf,
     exportXfdf: exportCommentsXfdf,
     resetForm,
-    downloadDocx: holding(EXPORTING, downloadDocx),
-    downloadCsv: holding(EXPORTING, downloadCsv),
-    compressPdf: holding(EXPORTING, compressPdf),
-    protectPdf: holding(EXPORTING, protectPdf),
+    downloadDocx: exporting(downloadDocx),
+    downloadCsv: exporting(downloadCsv),
+    compressPdf: exporting(compressPdf),
+    protectPdf: exporting(protectPdf),
     openCombine,
-    splitPdf: holding(EXPORTING, splitPdf),
+    splitPdf: exporting(splitPdf),
     addPages,
     addBookmark: addBookmarkForCurrentPage,
     showBookmarks,
@@ -1136,20 +1132,20 @@ export function useEditorActions() {
     reframePage,
     openExtractDialog,
     openReplaceDialog,
-    extractSelectedPages: holding(EXPORTING, extractSelectedPages),
+    extractSelectedPages: exporting(extractSelectedPages),
     replaceSelectedPages,
     openExportPageImages,
     openSaveEmbeddedImages,
     openRemoveHiddenInfo,
-    exportPagesAsImages: holding(EXPORTING, exportPagesAsImages),
-    saveEmbeddedImages: holding(EXPORTING, saveEmbeddedImages),
-    removeHiddenInfo: holding(EXPORTING, removeHiddenInfo),
+    exportPagesAsImages: exporting(exportPagesAsImages),
+    saveEmbeddedImages: exporting(saveEmbeddedImages),
+    removeHiddenInfo: exporting(removeHiddenInfo),
     openPrintLayout,
     openAccessibilityCheck,
     openPdfaExport,
-    exportPrintLayout: holding(EXPORTING, exportPrintLayout),
+    exportPrintLayout: exporting(exportPrintLayout),
     runAccessibilityCheck: holding("Accessibility is being checked", runAccessibilityCheck),
-    downloadAccessibleCopy: holding(EXPORTING, downloadAccessibleCopy),
-    exportPdfA: holding(EXPORTING, exportPdfA),
+    downloadAccessibleCopy: exporting(downloadAccessibleCopy),
+    exportPdfA: exporting(exportPdfA),
   };
 }

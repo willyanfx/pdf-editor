@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { PDFPageProxy } from "pdfjs-dist";
 import { useEditorStore, makeTextEdit, textToRuns } from "../store/useEditorStore";
 import {
@@ -6,16 +6,15 @@ import {
   sampleBackgroundColor,
   type ScreenTextItem,
 } from "../lib/textLayer";
+import { pointerOnPage } from "../lib/layerPointer";
 import { VIEWER_WIDTH } from "../lib/pdfGeometry";
 import { cssFontFamily, ensureFontLoaded, waitForFonts } from "../lib/fonts";
 
-/** Which character of `it.str` sits under a click at `clientX`, so the lifted
+/** Which character of `it.str` sits `relX` px (page space) into it, so the lifted
  * editor can drop its caret there (Acrobat-style click-to-edit). Measured with
  * an offscreen canvas; off-by-one is acceptable when the web font differs from
  * the original embedded glyphs. */
-function computeCaretOffset(it: ScreenTextItem, clientX: number, buttonEl: HTMLElement): number {
-  const rect = buttonEl.getBoundingClientRect();
-  const relX = clientX - rect.left;
+function computeCaretOffset(it: ScreenTextItem, relX: number): number {
   if (relX <= 0) return 0;
   const ctx = document.createElement("canvas").getContext("2d");
   if (!ctx) return 0;
@@ -29,15 +28,9 @@ function computeCaretOffset(it: ScreenTextItem, clientX: number, buttonEl: HTMLE
   return i;
 }
 
-/** The sub-run of a grouped block under a click at `clientX` (Alt+click path). */
-function pickSubItem(
-  it: ScreenTextItem,
-  clientX: number,
-  buttonEl: HTMLElement,
-): ScreenTextItem | null {
+/** The sub-run of a grouped block `relX` px into it (Alt+click path). */
+function pickSubItem(it: ScreenTextItem, relX: number): ScreenTextItem | null {
   if (!it.subItems) return null;
-  const rect = buttonEl.getBoundingClientRect();
-  const relX = clientX - rect.left; // px from the block's left edge
   for (const sub of it.subItems) {
     const left = sub.x - it.x;
     if (relX >= left && relX <= left + sub.width) return sub;
@@ -52,17 +45,19 @@ type Props = {
 };
 
 /**
- * Transparent, clickable spans positioned over the existing PDF text. Only
- * active in "editText" mode. Clicking a span lifts that run of text into an
+ * Transparent, clickable spans positioned over the existing PDF text, in "editText"
+ * mode. In Select mode there are none, because they would cover links and form
+ * fields; a double-click finds the text under it instead. Either way it lifts that run of text into an
  * editable box (origin: "existing") and hides the original on export by
  * covering it with a sampled-color rectangle.
  */
 export function ExistingTextLayer({ pageIndex, page, getCanvas }: Props) {
   const mode = useEditorStore((s) => s.mode);
-  const addEdit = useEditorStore((s) => s.addEdit);
+  const liftEdit = useEditorStore((s) => s.liftEdit);
   const setPendingFocus = useEditorStore((s) => s.setPendingFocus);
   const edits = useEditorStore((s) => s.edits);
   const [items, setItems] = useState<ScreenTextItem[]>([]);
+  const layerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,8 +78,6 @@ export function ExistingTextLayer({ pageIndex, page, getCanvas }: Props) {
       cancelled = true;
     };
   }, [page]);
-
-  if (mode !== "editText" || items.length === 0) return null;
 
   // Hide a span once it's been lifted into an edit at (roughly) its position,
   // so the user doesn't see the original peeking out behind their edit box.
@@ -136,14 +129,45 @@ export function ExistingTextLayer({ pageIndex, page, getCanvas }: Props) {
         height: it.height + 4,
       },
     });
-    addEdit(edit);
+    liftEdit(edit);
     // Tell the freshly-mounted editor to focus and drop the caret where clicked.
     setPendingFocus({ editId: edit.id, caretOffset });
   }
 
+  function liftAt(it: ScreenTextItem, e: { clientX: number; clientY: number; altKey: boolean }) {
+    const { x } = pointerOnPage(e, layerRef.current!, pageIndex);
+    // Alt+click lifts just the original run under the cursor, opting out of line
+    // grouping (useful for tables / mixed layouts).
+    const target = (e.altKey && pickSubItem(it, x - it.x)) || it;
+    lift(target, computeCaretOffset(target, x - target.x));
+  }
+
+  const onDoubleClick = useEffectEvent((e: MouseEvent) => {
+    const layer = layerRef.current;
+    if (!layer || useEditorStore.getState().mode !== "select") return;
+    // Links, form fields and boxes on the page have a double-click of their own.
+    if ((e.target as Element).closest(".edit-box, .annotationLayer section, button, input")) return;
+    const p = pointerOnPage(e, layer, pageIndex);
+    const hit = items.find(
+      (it) =>
+        p.x >= it.x &&
+        p.x <= it.x + it.width &&
+        p.y >= it.y &&
+        p.y <= it.y + it.height &&
+        !isCovered(it),
+    );
+    if (hit) liftAt(hit, e);
+  });
+  useEffect(() => {
+    const shell = layerRef.current?.closest<HTMLElement>(".page-shell");
+    const listener = (e: MouseEvent) => onDoubleClick(e);
+    shell?.addEventListener("dblclick", listener);
+    return () => shell?.removeEventListener("dblclick", listener);
+  }, []);
+
   return (
-    <div className="existing-text-layer">
-      {items.map((it) =>
+    <div ref={layerRef} className="existing-text-layer">
+      {(mode === "editText" ? items : []).map((it) =>
         isCovered(it) ? null : (
           <button
             key={it.id}
@@ -160,11 +184,7 @@ export function ExistingTextLayer({ pageIndex, page, getCanvas }: Props) {
             onMouseDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
-              // Alt+click lifts just the original run under the cursor, opting out
-              // of line grouping (useful for tables / mixed layouts).
-              const target =
-                e.altKey && it.subItems ? (pickSubItem(it, e.clientX, e.currentTarget) ?? it) : it;
-              lift(target, computeCaretOffset(target, e.clientX, e.currentTarget));
+              liftAt(it, e);
             }}
           >
             <span>{it.str}</span>

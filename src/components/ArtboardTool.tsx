@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { clampZoom, useEditorStore } from "../store/useEditorStore";
+import { useEditorStore } from "../store/useEditorStore";
 import { useViewerStore } from "../store/useViewerStore";
 import { useEditorActions } from "../hooks/useEditorActions";
 import {
@@ -92,16 +92,28 @@ export function ArtboardTool({
 
   // Show the whole page with room to pull its edges, then go back to the user's zoom.
   useEffect(() => {
-    const { file, zoom, zoomPreset, zoomBeforeFit, setZoom } = useEditorStore.getState();
+    const { file, zoom, zoomPreset, zoomBeforeFit } = useEditorStore.getState();
     const stage = layerRef.current?.closest(".pdf-wrapper");
     const shownWidth = quarter ? pageHeight : VIEWER_WIDTH;
     const shownHeight = quarter ? VIEWER_WIDTH : pageHeight;
     if (stage) {
+      // The sidebar lies over the stage's left padding.
+      const { paddingLeft, paddingRight } = getComputedStyle(stage);
+      const room = stage.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
       const fits = Math.min(
-        (stage.clientWidth * 0.8) / shownWidth,
+        (room * 0.84) / shownWidth,
         (stage.clientHeight - BAR_ROOM) / shownHeight,
       );
-      if (fits < zoom) setZoom(clampZoom(fits));
+      // Set directly: in a short window this is less than people can zoom out to.
+      if (fits < zoom) {
+        const least = Math.max(0.2, Math.floor(fits * 100) / 100);
+        // The user's own zoom stays the one that is saved, should the page be reloaded.
+        useEditorStore.setState({
+          zoom: least,
+          zoomPreset: null,
+          zoomBeforeFit: zoomBeforeFit ?? zoom,
+        });
+      }
     }
     const settle = requestAnimationFrame(() => useEditorStore.getState().scrollToPage?.(pageIndex));
     return () => {

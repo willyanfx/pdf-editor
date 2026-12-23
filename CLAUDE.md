@@ -32,7 +32,17 @@ Unit tests live next to their modules (`src/lib/*.test.ts`); the e2e specs in `e
 
 **Comments are edits too.** Highlight/underline/strikeout, sticky notes, ink, rectangle, line/arrow/oval/polygon/cloud and stamps are the "annotation family" (`isAnnotation` in `lib/annotations.ts`); each can carry `CommentFields` (note, author, review status, replies). `lib/annotationExport.ts` writes them either flattened or as native PDF annotations from one appearance-stream builder (chosen by `ExportOptions.annotations`, preference in `useCommentsUiStore`); `lib/xfdf.ts` converts them to/from XFDF; the sidebar's Comments tab is `CommentsPanel.tsx`. A new annotation type also needs a case in `annotationExport.ts` `build()` and `xfdf.ts`.
 
-`src/hooks/useEditorActions.ts` is the unified action layer — TopBar, ToolRail, CommandPalette, and keyboard shortcuts all dispatch through it rather than calling the store directly.
+`src/hooks/useEditorActions.ts` is the unified action layer — TopBar, ToolRow, CommandPalette, and keyboard shortcuts all dispatch through it rather than calling the store directly.
+
+### The frame around the page
+
+- **Top row** (`TopBar.tsx`): tabs (always shown with a document), `NewMenu`, undo/redo, search, settings, and one `DownloadButton` whose arrow holds every other format. **Rail** (`ToolRail.tsx`): six groups. **Tool row** (`ToolRow.tsx`): the open group's labelled tools, and at its end what the tool in hand does and how to leave it. **Bottom pill** (`BottomBar.tsx`): page and zoom only; two-page view and full screen are in its zoom menu. Nothing but the pill floats over the page.
+- Which group is open lives in `store/useToolGroupStore.ts`. A tool picked by key or palette brings its group along (`groupOfMode`), so a new `EditorMode` needs a group there, an entry in `components/toolCatalog.tsx` (name, hint, icon, shortcut id), and a button in `ToolRow.tsx`.
+- Give a new control a visible label and put it in a group or a menu, not in a new bar. Menus use `MenuButton`/`MenuItem` (portal, focus, arrow keys). Row heights are `--rail-w` and `--tools-h`.
+- Icons take their line thickness from `IconTheme` (`components/icons.tsx`): never pass `strokeWidth`, and use the sizes listed there.
+- The palette ranks through `lib/paletteSearch.ts`; add the words people would type for a command to its `KEYWORDS`.
+- Highlight, underline, strikeout, draw and redact stay on until Esc. Notes, stamps, shapes and added text put the tool down after one.
+- Existing text that was opened but not changed is only _lifted_ (`liftEdit` in the store): no undo step, not dirty, and gone on deselect. Anything that reads `edits` for an export must run after `dropLift()`; the `exporting()` wrapper in `useEditorActions.ts` does this.
 
 ### One coordinate system: 800px screen space
 

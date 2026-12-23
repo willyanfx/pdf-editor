@@ -393,7 +393,7 @@ function CommentThread({ edit }: { edit: AnnotationEdit }) {
             onClick={() => deleteEdit(edit.id)}
             title="Delete this comment and its replies"
           >
-            <Trash2 size={13} aria-hidden="true" /> Delete
+            <Trash2 size={14} aria-hidden="true" /> Delete
           </button>
         </div>
       </div>
@@ -440,7 +440,7 @@ function CommentsFooter() {
 
       <div className="cm-xfdf">
         <button type="button" className="cm-btn" onClick={importXfdf}>
-          <FileUp size={13} aria-hidden="true" /> Import XFDF
+          <FileUp size={14} aria-hidden="true" /> Import XFDF
         </button>
         <button
           type="button"
@@ -448,7 +448,7 @@ function CommentsFooter() {
           disabled={!hasComments}
           onClick={() => void exportXfdf()}
         >
-          <FileDown size={13} aria-hidden="true" /> Export XFDF
+          <FileDown size={14} aria-hidden="true" /> Export XFDF
         </button>
       </div>
     </div>

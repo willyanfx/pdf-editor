@@ -16,7 +16,8 @@ export function looksScanned(sampledChars: number, hasPages: boolean): boolean {
  * text of its first few pages. Returns true when the sampled pages yield almost
  * no text — the signal that OCR is needed to make the document editable.
  *
- * Cheap: reads getTextContent() (metadata) only; never rasterizes a page. Loads
+ * Cheap: reads getTextContent() (metadata), and what is drawn only when there is
+ * hardly any text; never rasterizes a page. Loads
  * its own document copy and tears it down, so it doesn't interfere with the
  * render path (pdf.js neuters the buffer it loads).
  */
@@ -38,7 +39,13 @@ export async function isLikelyScanned(file: File): Promise<boolean> {
       page.cleanup();
       if (chars >= TEXT_CHAR_THRESHOLD) return false; // found real text early — done
     }
-    return looksScanned(chars, true);
+    if (!looksScanned(chars, true)) return false;
+    // An empty page has no text either, but there is nothing on it to read.
+    for (let i = 1; i <= sample; i++) {
+      const drawn = await (await doc.getPage(i)).getOperatorList();
+      if (drawn.fnArray.length > 0) return true;
+    }
+    return false;
   } catch {
     // If we can't read it, don't nag — the render path will surface real errors.
     return false;

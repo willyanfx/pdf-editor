@@ -117,7 +117,7 @@ export function NoteBubble({ edit, rotation, onClose }: Props) {
           aria-label="Delete this note"
           onClick={() => deleteEdit(edit.id)}
         >
-          <Trash2 size={15} aria-hidden="true" />
+          <Trash2 size={16} aria-hidden="true" />
         </button>
         <button type="button" className="note-done" onClick={onClose}>
           Done

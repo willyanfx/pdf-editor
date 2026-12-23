@@ -15,7 +15,8 @@ test("protects a PDF with a password, reopens it, and exports it unprotected", a
   await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
 
   // --- Add protection ----------------------------------------------------
-  await page.getByRole("button", { name: "Protect", exact: true }).click();
+  await page.getByRole("button", { name: "Save as another format" }).click();
+  await page.getByRole("button", { name: "With a password…" }).click();
   const dialog = page.getByRole("dialog", { name: "Protect PDF" });
   await expect(dialog).toBeVisible();
 
@@ -54,7 +55,8 @@ test("protects a PDF with a password, reopens it, and exports it unprotected", a
   await expect(page.getByText(/without its password protection/)).toBeVisible();
 
   // --- Explicit "remove protection" --------------------------------------
-  await page.getByRole("button", { name: "Protect", exact: true }).click();
+  await page.getByRole("button", { name: "Save as another format" }).click();
+  await page.getByRole("button", { name: "With a password…" }).click();
   const dialog2 = page.getByRole("dialog", { name: "Protect PDF" });
   await dialog2.getByRole("tab", { name: "Remove protection" }).click();
   const unlockedDownload = page.waitForEvent("download");
@@ -68,7 +70,8 @@ test("permission restrictions require a distinct permissions password", async ({
   await openFixture(page);
   await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("button", { name: "Protect", exact: true }).click();
+  await page.getByRole("button", { name: "Save as another format" }).click();
+  await page.getByRole("button", { name: "With a password…" }).click();
   const dialog = page.getByRole("dialog", { name: "Protect PDF" });
   const submit = dialog.getByRole("button", { name: "Protect & Download" });
 

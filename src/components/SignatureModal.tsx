@@ -349,7 +349,7 @@ export function SignatureModal() {
           <div className="sig-upload-wrap" role="tabpanel" aria-label="Upload signature image">
             {!uploadPreview && !processing && (
               <label className="sig-upload-drop">
-                <Upload size={22} />
+                <Upload size={20} />
                 <span>Choose a photo or scan of your signature</span>
                 <small>PNG or JPEG · the paper background is removed automatically</small>
                 <input

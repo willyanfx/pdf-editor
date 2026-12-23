@@ -20,7 +20,7 @@ const pdf = (name: string, buffer: Buffer) => ({ name, mimeType: "application/pd
 
 async function openCompare(page: Page) {
   await page.goto("/");
-  const box = page.getByPlaceholder("Type a command…");
+  const box = page.getByRole("combobox", { name: "Search commands" });
   // The shortcut listener attaches after hydration, so retry until the palette opens.
   await expect(async () => {
     await page.keyboard.press("ControlOrMeta+k");

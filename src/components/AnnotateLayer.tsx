@@ -21,12 +21,14 @@ type BandMode = "highlight" | "underline" | "strikeout";
  * Overlay active in highlight / underline / strikeout / comment / stamp modes.
  * Drag a rectangle to place a markup band; in comment mode a single click drops
  * a pin; in stamp mode a click drops the chosen stamp (or drag to size it).
- * Each gesture creates the matching edit and returns to select mode.
+ * Bands keep the tool on, for the next piece of text; a note or stamp puts it down,
+ * so the click that leaves it doesn't place another.
  */
 export function AnnotateLayer({ pageIndex }: Props) {
   const mode = useEditorStore((s) => s.mode);
   const addEdit = useEditorStore((s) => s.addEdit);
   const setMode = useEditorStore((s) => s.setMode);
+  const selectEdit = useEditorStore((s) => s.selectEdit);
   const setPendingFocus = useEditorStore((s) => s.setPendingFocus);
   const stampId = useCommentsUiStore((s) => s.stampId);
 
@@ -135,7 +137,9 @@ export function AnnotateLayer({ pageIndex }: Props) {
       color: ANNOTATION_COLOR[mode as BandMode],
       ...newMarkMeta(),
     });
-    setMode("select");
+    // Not left selected: the next drag would start under its handles, and Esc
+    // would only deselect it.
+    selectEdit(null);
   }
 
   return (

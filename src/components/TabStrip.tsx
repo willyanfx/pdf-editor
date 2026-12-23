@@ -1,21 +1,12 @@
 import { useEffect, useRef } from "react";
-import { FileText, Plus, X } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import { isDocumentDirty, useEditorStore } from "../store/useEditorStore";
-import { usePreferencesStore } from "../store/usePreferencesStore";
 import { useTabsStore } from "../store/useTabsStore";
 import { closeTab, stepTab, switchTab } from "../lib/tabs";
 import { shortcutLabel } from "../lib/shortcuts";
 
-/** Whether the strip is on screen: with two or more documents, or always if so
- * chosen in Settings (then the first document already gets a tab). */
-export function useTabStripShown(): boolean {
-  const count = useTabsStore((s) => s.tabs.length);
-  const always = usePreferencesStore((s) => s.tabStrip === "always");
-  return count > 1 || (always && count === 1);
-}
-
-/** The open documents, one tab each, under the top bar. */
-export function TabStrip({ onOpen }: { onOpen: () => void }) {
+/** The open documents, one tab each. */
+export function TabStrip() {
   const tabs = useTabsStore((s) => s.tabs);
   const activeId = useTabsStore((s) => s.activeId);
   const activeName = useEditorStore((s) => s.file?.name);
@@ -82,15 +73,6 @@ export function TabStrip({ onOpen }: { onOpen: () => void }) {
           );
         })}
       </div>
-      <button
-        type="button"
-        className="tab-add"
-        title={`Open files in new tabs (${shortcutLabel("open")})`}
-        aria-label="Open files in new tabs"
-        onClick={onOpen}
-      >
-        <Plus size={16} aria-hidden="true" />
-      </button>
     </div>
   );
 }

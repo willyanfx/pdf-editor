@@ -99,7 +99,7 @@ function FileSlot({
     <div className="cmp-slot">
       <span className="cmp-slot-role">{role}</span>
       <span className="cmp-slot-name" title={file?.name}>
-        <FileText size={15} aria-hidden />
+        <FileText size={16} aria-hidden />
         {file ? file.name : "No file chosen"}
       </span>
       {note && <span className="cmp-slot-note">{note}</span>}
@@ -343,7 +343,7 @@ export function CompareDialog() {
                   setOriginalIsOpenDoc(false);
                 }}
               >
-                <ArrowLeftRight size={15} />
+                <ArrowLeftRight size={16} />
               </button>
               <FileSlot role="Revised" file={revised} onPick={setRevised} />
             </div>
