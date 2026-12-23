@@ -1,28 +1,16 @@
-import { useState } from "react";
-import { ScanText, ScanLine, ScanSearch, X, Loader2 } from "lucide-react";
+import { File, Files, Loader2, ScanLine, ScanText } from "lucide-react";
 import { useEditorStore } from "../store/useEditorStore";
 import { useToastStore } from "../store/useToastStore";
-import { useFocusTrap } from "../hooks/useFocusTrap";
 import { isWebGpuAvailable } from "../lib/vlmOcr/env";
-import { RailButton } from "./RailButton";
+import { MenuButton, MenuItem } from "./MenuButton";
 
-/**
- * Single OCR entry point in the tool rail. Clicking the rail button opens a
- * popover that surfaces engine choice (Standard vs AI) and three scope actions
- * (region select, this page, all pages). Live progress is shown inline when
- * ocrBusy is true, replacing the separate full-viewport overlay in PdfViewer.
- */
+/** "Scan to text": which part of the document to read, and what reads it. Progress is
+ * shown at the end of the tool row, so it stays in view with the menu closed. */
 export function OcrMenu() {
-  const [open, setOpen] = useState(false);
-
-  const file = useEditorStore((s) => s.file);
   const mode = useEditorStore((s) => s.mode);
   const ocrEngine = useEditorStore((s) => s.ocrEngine);
   const setOcrEngine = useEditorStore((s) => s.setOcrEngine);
   const ocrBusy = useEditorStore((s) => s.ocrBusy);
-  const ocrProgress = useEditorStore((s) => s.ocrProgress);
-  const ocrAllProgress = useEditorStore((s) => s.ocrAllProgress);
-  const cancelOcrAll = useEditorStore((s) => s.cancelOcrAll);
   const selectedPageIndex = useEditorStore((s) => s.selectedPageIndex);
   const requestOcrPage = useEditorStore((s) => s.requestOcrPage);
   const requestOcrAll = useEditorStore((s) => s.requestOcrAll);
@@ -33,16 +21,6 @@ export function OcrMenu() {
   const setOcrModelLoad = useEditorStore((s) => s.setOcrModelLoad);
 
   const webgpu = isWebGpuAvailable();
-  const noFile = !file;
-
-  function closePopover() {
-    setOpen(false);
-  }
-
-  // Focus trap attaches to the popover div; Escape calls closePopover, Tab
-  // cycles among the focusable elements inside. Same usage as SplitDialog.
-  const trapRef = useFocusTrap<HTMLDivElement>(open, closePopover);
-
   async function toggleVlmEngine() {
     if (ocrEngine === "florence2") {
       setOcrEngine("tesseract");
@@ -134,55 +112,32 @@ export function OcrMenu() {
   }
 
   return (
-    <div className="ocr-menu-anchor">
-      {/* Rail trigger — active while popover is open OR while OCR is running. */}
-      <RailButton
-        icon={<ScanText size={18} />}
-        tip="OCR"
-        active={open || ocrBusy || mode === "ocr"}
-        toggle
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen((v) => !v)}
-      />
-
-      {open && (
-        <>
-          {/* Transparent backdrop so clicking outside closes the popover.
-              z-index 90 matches .palette-backdrop; popover is z-index 95. */}
-          <div
-            className="palette-backdrop"
-            style={{ background: "transparent" }}
-            onClick={closePopover}
-          />
-
-          <div
-            ref={trapRef}
-            className="ocr-menu-popover"
-            role="dialog"
-            aria-modal="false"
-            aria-label="OCR options"
-            // Stop clicks inside from bubbling to the transparent backdrop above.
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* ── Header ─────────────────────────────── */}
-            <div className="sig-header">
-              <span>
-                <ScanText size={14} style={{ marginRight: 6, verticalAlign: "text-bottom" }} />
-                OCR
-              </span>
-              <button
-                type="button"
-                className="sig-close"
-                onClick={closePopover}
-                aria-label="Close OCR menu"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* ── Engine section ─────────────────────── */}
-            <span className="ocr-menu-label">Engine</span>
+    <MenuButton
+      label="Scan to text"
+      title="Turn scanned pages and pictures into text you can edit"
+      menuClassName="ocr-menu"
+      active={ocrBusy || mode === "ocr"}
+      menu={(close) => {
+        const pick = (run: () => void) => () => {
+          close();
+          run();
+        };
+        return (
+          <>
+            <MenuItem icon={<ScanLine />} disabled={ocrBusy} onClick={pick(() => setMode("ocr"))}>
+              Part of a page…
+            </MenuItem>
+            <MenuItem
+              icon={<File />}
+              disabled={ocrBusy}
+              onClick={pick(() => requestOcrPage(selectedPageIndex))}
+            >
+              This page
+            </MenuItem>
+            <MenuItem icon={<Files />} disabled={ocrBusy} onClick={pick(requestOcrAll)}>
+              All pages
+            </MenuItem>
+            <span className="menu-label">Read with</span>
             <div className="ocr-engine-pills">
               <button
                 type="button"
@@ -205,7 +160,7 @@ export function OcrMenu() {
               >
                 {ocrModelLoad !== null && ocrEngine === "florence2" ? (
                   <>
-                    <Loader2 size={11} className="ocr-spinner" aria-hidden="true" />
+                    <Loader2 size={12} className="ocr-spinner" aria-hidden="true" />
                     {Math.round(ocrModelLoad.fraction * 100)}%
                   </>
                 ) : (
@@ -224,7 +179,7 @@ export function OcrMenu() {
               >
                 {ocrModelLoad !== null && ocrEngine === "paddle" ? (
                   <>
-                    <Loader2 size={11} className="ocr-spinner" aria-hidden="true" />
+                    <Loader2 size={12} className="ocr-spinner" aria-hidden="true" />
                     Loading…
                   </>
                 ) : (
@@ -253,75 +208,12 @@ export function OcrMenu() {
             {!webgpu && (
               <p className="ocr-menu-hint">AI OCR needs WebGPU, unavailable in this browser.</p>
             )}
-
-            <div className="ocr-menu-divider" />
-
-            {/* ── Scope section ──────────────────────── */}
-            <span className="ocr-menu-label">Recognize</span>
-
-            {/* Select a region — enters ocr drag mode and closes the popover. */}
-            <button
-              type="button"
-              className="ocr-scope-btn"
-              disabled={noFile || ocrBusy}
-              onClick={() => {
-                setMode("ocr");
-                closePopover();
-              }}
-            >
-              <ScanLine size={15} aria-hidden="true" />
-              Select a region…
-            </button>
-
-            {/* This page — triggers single-page OCR; progress appears below. */}
-            <button
-              type="button"
-              className="ocr-scope-btn"
-              disabled={noFile || ocrBusy}
-              onClick={() => requestOcrPage(selectedPageIndex)}
-            >
-              <ScanText size={15} aria-hidden="true" />
-              This page
-            </button>
-
-            {/* All pages — triggers whole-document OCR; progress + cancel appear below. */}
-            <button
-              type="button"
-              className="ocr-scope-btn"
-              disabled={noFile || ocrBusy}
-              onClick={() => requestOcrAll()}
-            >
-              <ScanSearch size={15} aria-hidden="true" />
-              All pages
-            </button>
-
-            {/* ── Inline progress (shown only while OCR recognition is running) ─ */}
-            {ocrBusy && (
-              <div className="ocr-menu-progress">
-                <Loader2 size={14} className="ocr-spinner" aria-hidden="true" />
-                {/* Live region so screen readers announce progress updates. */}
-                <span aria-live="polite" aria-atomic="true">
-                  {ocrAllProgress !== null
-                    ? `Reading page ${ocrAllProgress.current} of ${ocrAllProgress.total}…`
-                    : `Reading text… ${Math.round(ocrProgress * 100)}%`}
-                </span>
-                {/* Cancel is only meaningful for all-pages runs (the loop can be interrupted).
-                    Single-page / region OCR is a single async call with no abort path. */}
-                {ocrAllProgress !== null && (
-                  <button
-                    type="button"
-                    className="ocr-cancel"
-                    aria-label="Cancel OCR"
-                    onClick={cancelOcrAll}
-                  >
-                    Cancel
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </>
-      )}
-    </div>
+          </>
+        );
+      }}
+    >
+      <ScanText />
+      <span>Scan to text</span>
+    </MenuButton>
   );
 }

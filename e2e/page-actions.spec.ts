@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { VIEWER_PDF } from "./global-setup";
 
-/** The buttons on a page (rotate, crop, page size, delete) and images dropped on it. */
+/** The Pages tools (rotate, crop, page size, delete) and images dropped on it. */
 
 const EDITOR_STORE = "/pdf-editor/src/store/useEditorStore.ts";
 const PNG =
@@ -10,7 +10,7 @@ const PNG =
 type Rect = { x: number; y: number; width: number; height: number };
 
 const shell = (page: Page, index = 0) => page.locator(`.page-shell[data-page-index="${index}"]`);
-const bar = (page: Page) => page.locator(".page-actions-bar");
+const bar = (page: Page) => page.getByRole("toolbar", { name: "Pages tools" });
 const tool = (page: Page) => page.locator(".page-tool-bar");
 const button = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true });
 
@@ -52,6 +52,8 @@ async function openAt(page: Page, zoom: number) {
     },
     [EDITOR_STORE, zoom],
   );
+  await page.getByRole("button", { name: "Pages tools" }).click();
+  await button(page, "Page list").click(); // it opens with the tools, and takes room
   await expect(bar(page)).toBeVisible();
 }
 
@@ -61,14 +63,14 @@ for (const zoom of [0.5, 0.75]) {
       page,
     }) => {
       await openAt(page, zoom);
-      for (let i = 0; i < turns; i++) await button(page, "Rotate page right").click();
+      for (let i = 0; i < turns; i++) await button(page, "Rotate right").click();
       await expect
         .poll(async () => {
           const r = await shown(page);
           return r.width > r.height;
         })
         .toBe(turns % 2 === 1);
-      await button(page, "Crop page").click();
+      await button(page, "Crop").click();
 
       const r = await shown(page);
       const at = (u: number, v: number) => [r.x + r.width * u, r.y + r.height * v] as const;
@@ -97,36 +99,65 @@ for (const zoom of [0.5, 0.75]) {
   }
 }
 
-test("Escape leaves the crop as it was, and a crop can be undone from the bar", async ({
+test("Escape leaves the crop as it was, and a crop can be undone from the tools", async ({
   page,
 }) => {
   await openAt(page, 0.5);
-  await button(page, "Crop page").click();
+  await button(page, "Crop").click();
   await expect(tool(page).getByRole("button", { name: "Crop" })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(page.locator(".crop-overlay")).toHaveCount(0);
   expect((await state(page)).pageOps).toEqual([]);
 
-  await button(page, "Rotate page left").click();
-  await button(page, "Undo this page's rotation and crop").click();
+  await button(page, "Rotate left").click();
+  await button(page, "Reset page").click();
   expect((await state(page)).pageOps[0]).toMatchObject({ rotation: 0 });
 });
 
-test("a turned page keeps its buttons on it and does not cover the next page", async ({ page }) => {
+test("a turned page covers neither the next page nor the tools", async ({ page }) => {
   await openAt(page, 0.5);
-  await button(page, "Rotate page right").click();
+  await button(page, "Rotate right").click();
   await expect.poll(async () => (await shown(page)).width).toBeGreaterThan(450);
-  const [turned, next, buttons] = [
+  const [turned, next, tools] = [
     await shown(page),
     await shown(page, 1),
     (await bar(page).boundingBox())!,
   ];
-  expect(buttons.x + buttons.width).toBeLessThanOrEqual(turned.x + turned.width);
-  expect(turned.x + turned.width - (buttons.x + buttons.width)).toBeLessThan(12);
-  expect(buttons.y - turned.y).toBeGreaterThanOrEqual(0);
-  expect(buttons.y - turned.y).toBeLessThan(12);
+  expect(tools.y + tools.height).toBeLessThanOrEqual(turned.y);
   expect(next.y).toBeGreaterThan(turned.y + turned.height);
 });
+
+for (const twoPages of [false, true]) {
+  test(`the tools change the page in view${twoPages ? ", two at a time" : ""}`, async ({
+    page,
+  }) => {
+    await openAt(page, 0.75);
+    if (twoPages) {
+      await page.locator(".bottombar-zoom-level").click();
+      await page.getByRole("menuitemcheckbox", { name: "Two-page view" }).click();
+      await page.keyboard.press("Escape");
+    }
+    // Only scrolled there: nothing on the page was clicked.
+    const at = await shown(page);
+    await page.mouse.move(at.x + 50, at.y + 100);
+    const read = page.locator(".tool-target");
+    await expect(read).toHaveText("Page 1");
+    await expect(async () => {
+      await page.mouse.wheel(0, 300);
+      await expect(read).toHaveText(twoPages ? "Page 3" : "Page 4", { timeout: 250 });
+    }).toPass();
+    const index = twoPages ? 2 : 3;
+    await expect(page.getByLabel("Page number")).toHaveValue(String(index + 1));
+    await button(page, "Rotate right").click();
+    await expect
+      .poll(async () => (await state(page)).pageOps.map((o) => [o.pageIndex, o.rotation]))
+      .toEqual([[index, 90]]);
+    await expect(read).toHaveText(`Page ${index + 1}`);
+    await button(page, "Delete page").click();
+    await expect.poll(async () => (await state(page)).pageOrder.includes(index)).toBe(false);
+    expect((await state(page)).pageOrder).toHaveLength(5);
+  });
+}
 
 test("delete removes the page at once, and Undo brings it back", async ({ page }) => {
   await openAt(page, 0.5);
@@ -155,10 +186,10 @@ async function fileSize(page: Page) {
 for (const turns of [0, 1]) {
   test(`dragging a page's edge resizes it, turned ${turns * 90}°`, async ({ page }) => {
     await openAt(page, 1);
-    for (let i = 0; i < turns; i++) await button(page, "Rotate page right").click();
+    for (let i = 0; i < turns; i++) await button(page, "Rotate right").click();
     const [w, h] = await fileSize(page);
     const next = await shown(page, 1);
-    await button(page, "Change page size").click();
+    await button(page, "Resize").click();
     await expect(tool(page)).toBeVisible();
     // The whole page is shown, clear of the tool's bar.
     const handles = page.locator(".artboard-handle");
@@ -199,10 +230,25 @@ for (const turns of [0, 1]) {
   });
 }
 
+test("resizing in a short window keeps the zoom that is saved", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 520 });
+  await openAt(page, 1);
+  await button(page, "Resize").click();
+  await expect(tool(page)).toBeVisible();
+  await expect.poll(async () => (await shown(page)).width).toBeLessThan(400);
+  const saved = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem("pdf-editor:settings")!).state.zoom);
+  expect(await saved()).toBe(1);
+  await expect(page.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await shown(page)).width).toBe(800);
+  expect(await saved()).toBe(1);
+});
+
 test("a page's size can be typed or picked, and Escape leaves it alone", async ({ page }) => {
   await openAt(page, 0.5);
   const before = await fileSize(page);
-  await button(page, "Change page size").click();
+  await button(page, "Resize").click();
   const resize = tool(page).getByRole("button", { name: "Resize", exact: true });
   await expect(resize).toBeDisabled();
   await tool(page).getByLabel("Unit").selectOption("in");
@@ -214,7 +260,7 @@ test("a page's size can be typed or picked, and Escape leaves it alone", async (
   await expect(tool(page)).toHaveCount(0);
   expect(await fileSize(page)).toEqual(before);
 
-  await button(page, "Change page size").click();
+  await button(page, "Resize").click();
   await tool(page).getByLabel("Standard size").selectOption("tabloid");
   await resize.click();
   await expect(tool(page)).toHaveCount(0);
@@ -225,7 +271,7 @@ test("the page size tool survives scrolling and leaves other fields their keys",
   page,
 }) => {
   await openAt(page, 0.5);
-  await button(page, "Change page size").click();
+  await button(page, "Resize").click();
   await tool(page).getByLabel("Standard size").selectOption("tabloid");
   const typed = await tool(page).getByLabel("Width").inputValue();
 
@@ -251,23 +297,23 @@ test("the page size tool survives scrolling and leaves other fields their keys",
 
 test("undo and closing the file leave no page tool behind", async ({ page }) => {
   await openAt(page, 0.5);
-  await button(page, "Change page size").click();
+  await button(page, "Resize").click();
   await tool(page).getByLabel("Standard size").selectOption("tabloid");
   await tool(page).getByRole("button", { name: "Resize", exact: true }).click();
   await expect(tool(page)).toHaveCount(0);
-  await expect(button(page, "Change page size")).toBeEnabled();
-  await button(page, "Change page size").click();
+  await expect(button(page, "Resize")).toBeEnabled();
+  await button(page, "Resize").click();
   await expect(tool(page)).toBeVisible();
   // Undo brings the old file back, so the tool's page is gone.
   await page.getByRole("button", { name: /^Undo/ }).first().click();
   await expect(tool(page)).toHaveCount(0);
-  await expect(button(page, "Change page size")).toBeEnabled();
+  await expect(button(page, "Resize")).toBeEnabled();
 });
 
 test("the contents can be scaled to a new size from More options", async ({ page }) => {
   await openAt(page, 0.5);
   const next = await shown(page, 1);
-  await button(page, "Change page size").click();
+  await button(page, "Resize").click();
   await tool(page).getByRole("button", { name: "More options…" }).click();
   const dialog = page.getByRole("dialog", { name: "Page size" });
   await dialog.getByRole("combobox", { name: "New size" }).selectOption("custom");

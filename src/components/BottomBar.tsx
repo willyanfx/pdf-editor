@@ -1,24 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ZoomIn,
-  ZoomOut,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Columns2,
-  BookOpen,
-  Maximize,
-  Minimize,
-} from "lucide-react";
+import { ZoomIn, ZoomOut, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEditorStore, MIN_ZOOM, MAX_ZOOM } from "../store/useEditorStore";
 import { useViewerStore } from "../store/useViewerStore";
 import { fullscreenSupported, toggleFullscreen } from "../lib/fullscreen";
+import { shortcutLabel } from "../lib/shortcuts";
 import { buildPageRows, stepPage, visiblePages } from "../lib/pageLayout";
 
 /** Discrete zoom levels offered in the dropdown, alongside the fit presets. */
 const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 
-/** Floating view controls over the canvas: page navigation, zoom, page layout. */
+/** Floating view controls over the canvas: page navigation and zoom. How the pages are
+ * laid out is in the zoom menu. */
 export function BottomBar() {
   const file = useEditorStore((s) => s.file);
   const numPages = useEditorStore((s) => s.numPages);
@@ -36,7 +28,6 @@ export function BottomBar() {
   const setZoomPreset = useEditorStore((s) => s.setZoomPreset);
   const pageLayout = useViewerStore((s) => s.pageLayout);
   const coverPage = useViewerStore((s) => s.coverPage);
-  const fullscreen = useViewerStore((s) => s.fullscreen);
   const setPageLayout = useViewerStore((s) => s.setPageLayout);
   const setCoverPage = useViewerStore((s) => s.setCoverPage);
   const twoPage = pageLayout === "two";
@@ -119,7 +110,7 @@ export function BottomBar() {
               disabled={adjacentPage(-1) === null}
               onClick={() => stepToPage(-1)}
             >
-              <ChevronLeft size={17} aria-hidden="true" />
+              <ChevronLeft size={18} aria-hidden="true" />
             </button>
             <form
               className="bottombar-page-info"
@@ -163,7 +154,7 @@ export function BottomBar() {
               disabled={adjacentPage(1) === null}
               onClick={() => stepToPage(1)}
             >
-              <ChevronRight size={17} aria-hidden="true" />
+              <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
           <span className="bottombar-sep" aria-hidden="true" />
@@ -175,11 +166,11 @@ export function BottomBar() {
           type="button"
           className="bottombar-btn"
           aria-label="Zoom out"
-          title="Zoom out (⌘−)"
+          title={`Zoom out (${shortcutLabel("zoom-out")})`}
           disabled={zoom <= MIN_ZOOM}
           onClick={zoomOut}
         >
-          <ZoomOut size={17} aria-hidden="true" />
+          <ZoomOut size={18} aria-hidden="true" />
         </button>
 
         <button
@@ -187,11 +178,11 @@ export function BottomBar() {
           className="bottombar-zoom-level"
           aria-haspopup="menu"
           aria-expanded={open}
-          title="Set zoom level"
+          title="Zoom, page layout and full screen"
           onClick={() => setOpen((v) => !v)}
         >
           <span>{label}</span>
-          <ChevronDown size={13} aria-hidden="true" />
+          <ChevronDown size={14} aria-hidden="true" />
         </button>
 
         {open && (
@@ -207,7 +198,7 @@ export function BottomBar() {
               }}
             >
               <span>Fit width</span>
-              <kbd className="bottombar-zoom-kbd">W</kbd>
+              <kbd className="bottombar-zoom-kbd">{shortcutLabel("fit-width")}</kbd>
             </button>
             <button
               type="button"
@@ -220,7 +211,7 @@ export function BottomBar() {
               }}
             >
               <span>Fit page</span>
-              <kbd className="bottombar-zoom-kbd">P</kbd>
+              <kbd className="bottombar-zoom-kbd">{shortcutLabel("fit-page")}</kbd>
             </button>
             <div className="bottombar-zoom-menu-sep" role="separator" />
             {ZOOM_LEVELS.map((z) => (
@@ -242,6 +233,47 @@ export function BottomBar() {
                 {Math.round(z * 100)}%
               </button>
             ))}
+            <div className="bottombar-zoom-menu-sep" role="separator" />
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={twoPage}
+              className={twoPage ? "is-active" : undefined}
+              onClick={() => {
+                setPageLayout(twoPage ? "single" : "two");
+                setOpen(false);
+              }}
+            >
+              Two-page view
+            </button>
+            {twoPage && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={coverPage}
+                className={coverPage ? "is-active" : undefined}
+                title="Show the first page on its own"
+                onClick={() => {
+                  setCoverPage(!coverPage);
+                  setOpen(false);
+                }}
+              >
+                Show cover page
+              </button>
+            )}
+            {fullscreenSupported() && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  void toggleFullscreen();
+                }}
+              >
+                <span>Full screen</span>
+                <kbd className="bottombar-zoom-kbd">{shortcutLabel("fullscreen")}</kbd>
+              </button>
+            )}
           </div>
         )}
 
@@ -249,53 +281,12 @@ export function BottomBar() {
           type="button"
           className="bottombar-btn"
           aria-label="Zoom in"
-          title="Zoom in (⌘+)"
+          title={`Zoom in (${shortcutLabel("zoom-in")})`}
           disabled={zoom >= MAX_ZOOM}
           onClick={zoomIn}
         >
-          <ZoomIn size={17} aria-hidden="true" />
+          <ZoomIn size={18} aria-hidden="true" />
         </button>
-      </div>
-      <span className="bottombar-sep" aria-hidden="true" />
-
-      <div className="bottombar-view">
-        <button
-          type="button"
-          className={"bottombar-btn" + (twoPage ? " is-active" : "")}
-          aria-label="Two-page view"
-          aria-pressed={twoPage}
-          title="Two-page view"
-          onClick={() => setPageLayout(twoPage ? "single" : "two")}
-        >
-          <Columns2 size={17} aria-hidden="true" />
-        </button>
-        {twoPage && (
-          <button
-            type="button"
-            className={"bottombar-btn" + (coverPage ? " is-active" : "")}
-            aria-label="Show cover page"
-            aria-pressed={coverPage}
-            title="Show cover page (first page alone)"
-            onClick={() => setCoverPage(!coverPage)}
-          >
-            <BookOpen size={17} aria-hidden="true" />
-          </button>
-        )}
-        {fullscreenSupported() && (
-          <button
-            type="button"
-            className="bottombar-btn"
-            aria-label={fullscreen ? "Exit full screen" : "Full screen"}
-            title={fullscreen ? "Exit full screen (Esc)" : "Full screen (F)"}
-            onClick={() => void toggleFullscreen()}
-          >
-            {fullscreen ? (
-              <Minimize size={17} aria-hidden="true" />
-            ) : (
-              <Maximize size={17} aria-hidden="true" />
-            )}
-          </button>
-        )}
       </div>
     </div>
   );

@@ -3,7 +3,11 @@ import {
   FilePlus2,
   Link2,
   MousePointer2,
-  Pencil,
+  TextCursor,
+  TextSearch,
+  Undo2,
+  Redo2,
+  Crop,
   ScanLine,
   Type,
   ImagePlus,
@@ -15,7 +19,7 @@ import {
   Highlighter,
   Underline,
   MessageSquare,
-  PenTool,
+  LineSquiggle,
   Strikethrough,
   MessagesSquare,
   Minus,
@@ -27,7 +31,6 @@ import {
   FileDown,
   MessageSquareDashed,
   Signature,
-  FileInput,
   Combine,
   Scissors,
   Diff,
@@ -60,7 +63,6 @@ import {
   Droplets,
   Stamp,
   Eraser,
-  EyeOff,
   SearchCheck,
   SquareDashed,
   Hand,
@@ -76,6 +78,9 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { Redact } from "./icons";
+import { openBlank } from "../lib/openFiles";
+import { searchCommands } from "../lib/paletteSearch";
 import { useEditorStore } from "../store/useEditorStore";
 import { useEditorActions } from "../hooks/useEditorActions";
 import { useFocusTrap } from "../hooks/useFocusTrap";
@@ -92,6 +97,7 @@ import { showAttachments, showLayers } from "../lib/sidebarActions";
 
 type Props = {
   onClose: () => void;
+  onFind: () => void;
 };
 
 type PaletteAction = {
@@ -117,8 +123,10 @@ const GROUP_ORDER: PaletteAction["group"][] = [
 ];
 
 /** In-house command palette (no cmdk dependency). Opened with ⌘K from App. */
-export function CommandPalette({ onClose }: Props) {
+export function CommandPalette({ onClose, onFind }: Props) {
   const file = useEditorStore((s) => s.file);
+  const canUndo = useEditorStore((s) => s._past.length > 0);
+  const canRedo = useEditorStore((s) => s._future.length > 0);
   const ocrBusy = useEditorStore((s) => s.ocrBusy);
   const hasHeaderFooter = useEditorStore((s) => !!s.pageStamps.headerFooter);
   const hasWatermark = useEditorStore((s) => !!s.pageStamps.watermark);
@@ -154,9 +162,16 @@ export function CommandPalette({ onClose }: Props) {
         run: () => runAndClose(actions.pickPdf),
       },
       {
+        id: "new-blank",
+        group: "File",
+        label: "New blank PDF",
+        icon: <FilePlus size={16} />,
+        run: () => runAndClose(() => void openBlank()),
+      },
+      {
         id: "open-url",
         group: "File",
-        label: "Open PDF from URL…",
+        label: "Open from a link (URL)…",
         icon: <Link2 size={16} />,
         run: () => runAndClose(actions.openUrlDialog),
       },
@@ -185,13 +200,6 @@ export function CommandPalette({ onClose }: Props) {
         icon: <X size={16} />,
         disabled: tabCount < 2,
         run: () => runAndClose(() => void closeOtherTabs()),
-      },
-      {
-        id: "convert",
-        group: "File",
-        label: "Convert files to PDF…",
-        icon: <FileInput size={16} />,
-        run: () => runAndClose(actions.convertFile),
       },
       {
         id: "merge",
@@ -245,15 +253,42 @@ export function CommandPalette({ onClose }: Props) {
         id: "mode-edit",
         group: "Mode",
         label: "Edit Text",
-        icon: <Pencil size={16} />,
+        icon: <TextCursor size={16} />,
         shortcut: "E",
         disabled: noFile,
         run: () => runAndClose(() => actions.setMode("editText")),
       },
       {
+        id: "find",
+        group: "Mode",
+        label: "Find and replace text",
+        icon: <TextSearch size={16} />,
+        shortcut: shortcutLabel("find"),
+        disabled: noFile,
+        run: () => runAndClose(onFind),
+      },
+      {
+        id: "undo",
+        group: "Mode",
+        label: "Undo",
+        icon: <Undo2 size={16} />,
+        shortcut: shortcutLabel("undo"),
+        disabled: !canUndo,
+        run: () => runAndClose(() => useEditorStore.getState().undo()),
+      },
+      {
+        id: "redo",
+        group: "Mode",
+        label: "Redo",
+        icon: <Redo2 size={16} />,
+        shortcut: shortcutLabel("redo"),
+        disabled: !canRedo,
+        run: () => runAndClose(() => useEditorStore.getState().redo()),
+      },
+      {
         id: "mode-ocr",
         group: "Mode",
-        label: "OCR Region",
+        label: "Scan part of a page to text (OCR)",
         icon: <ScanLine size={16} />,
         disabled: noFile || ocrBusy,
         run: () => runAndClose(() => actions.setMode("ocr")),
@@ -270,18 +305,10 @@ export function CommandPalette({ onClose }: Props) {
       {
         id: "add-image",
         group: "Add",
-        label: "Add Image / Signature",
+        label: "Add image",
         icon: <ImagePlus size={16} />,
         disabled: noFile,
         run: () => runAndClose(actions.pickImage),
-      },
-      {
-        id: "add-box",
-        group: "Add",
-        label: "Add Box",
-        icon: <Square size={16} />,
-        disabled: noFile,
-        run: () => runAndClose(actions.addRectangle),
       },
       {
         id: "add-signature",
@@ -414,7 +441,7 @@ export function CommandPalette({ onClose }: Props) {
         id: "ann-ink",
         group: "Annotate",
         label: "Draw (freehand)",
-        icon: <PenTool size={16} />,
+        icon: <LineSquiggle size={16} />,
         shortcut: "D",
         disabled: noFile,
         run: () => runAndClose(() => actions.setMode("ink")),
@@ -423,7 +450,7 @@ export function CommandPalette({ onClose }: Props) {
         id: "redact-mark",
         group: "Redact",
         label: "Redact: mark text or an area",
-        icon: <EyeOff size={16} />,
+        icon: <Redact size={16} />,
         shortcut: "R",
         disabled: noFile,
         run: () => runAndClose(() => actions.setMode("redact")),
@@ -455,10 +482,26 @@ export function CommandPalette({ onClose }: Props) {
       {
         id: "page-rotate",
         group: "Pages",
-        label: "Rotate Page Clockwise",
+        label: "Rotate this page right",
         icon: <RotateCw size={16} />,
         disabled: noFile,
         run: () => runAndClose(() => actions.rotatePage(90)),
+      },
+      {
+        id: "page-rotate-left",
+        group: "Pages",
+        label: "Rotate this page left",
+        icon: <RotateCcw size={16} />,
+        disabled: noFile,
+        run: () => runAndClose(() => actions.rotatePage(-90)),
+      },
+      {
+        id: "page-crop",
+        group: "Pages",
+        label: "Crop this page",
+        icon: <Crop size={16} />,
+        disabled: noFile,
+        run: () => runAndClose(actions.startCrop),
       },
       {
         id: "page-size",
@@ -479,7 +522,7 @@ export function CommandPalette({ onClose }: Props) {
       {
         id: "page-delete",
         group: "Pages",
-        label: "Delete Current Page",
+        label: "Delete this page",
         icon: <Trash2 size={16} />,
         disabled: noFile,
         run: () => runAndClose(() => actions.deletePage()),
@@ -699,7 +742,7 @@ export function CommandPalette({ onClose }: Props) {
       {
         id: "extract",
         group: "Export",
-        label: "Extract Text (OCR page)",
+        label: "Scan this page to text (OCR)",
         icon: <ScanText size={16} />,
         disabled: noFile || ocrBusy,
         run: () => runAndClose(actions.extractText),
@@ -707,7 +750,7 @@ export function CommandPalette({ onClose }: Props) {
       {
         id: "extract-all",
         group: "Export",
-        label: "Extract Text (OCR all pages)",
+        label: "Scan all pages to text (OCR)",
         icon: <ScanSearch size={16} />,
         disabled: noFile || ocrBusy,
         run: () => runAndClose(actions.extractAllPages),
@@ -756,7 +799,7 @@ export function CommandPalette({ onClose }: Props) {
       {
         id: "download-docx",
         group: "Export",
-        label: "Export DOCX (formatted)",
+        label: "Download as a Word document (DOCX)",
         icon: <FileText size={16} />,
         disabled: noFile,
         run: () => runAndClose(() => void actions.downloadDocx()),
@@ -862,6 +905,8 @@ export function CommandPalette({ onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       noFile,
+      canUndo,
+      canRedo,
       ocrBusy,
       hasHeaderFooter,
       hasWatermark,
@@ -874,11 +919,15 @@ export function CommandPalette({ onClose }: Props) {
     ],
   );
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return allActions;
-    return allActions.filter((a) => a.label.toLowerCase().includes(q));
+  // In the order they are listed, group by group, so the arrow keys go down the list.
+  const groups = useMemo(() => {
+    const found = searchCommands(allActions, query);
+    const order = query.trim() ? [...new Set(found.map((a) => a.group))] : GROUP_ORDER;
+    return order
+      .map((group) => ({ group, items: found.filter((a) => a.group === group) }))
+      .filter((g) => g.items.length > 0);
   }, [query, allActions]);
+  const filtered = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 
   // Keep the highlighted row in range whenever the filtered list shrinks.
   useEffect(() => {
@@ -906,8 +955,7 @@ export function CommandPalette({ onClose }: Props) {
     }
   }
 
-  // Group the filtered results, preserving GROUP_ORDER, and track the flat index
-  // so keyboard highlighting lines up across groups.
+  // The flat index lines keyboard highlighting up across groups.
   let flatIndex = -1;
 
   return (
@@ -930,7 +978,7 @@ export function CommandPalette({ onClose }: Props) {
           aria-activedescendant={filtered.length ? `palette-opt-${activeIndex}` : undefined}
           autoComplete="off"
           spellCheck={false}
-          placeholder="Type a command…"
+          placeholder="What do you want to do?"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -940,9 +988,7 @@ export function CommandPalette({ onClose }: Props) {
         />
         <div className="palette-list" id="palette-listbox" role="listbox" aria-label="Commands">
           {filtered.length === 0 && <div className="palette-empty">No matching commands</div>}
-          {GROUP_ORDER.map((group) => {
-            const items = filtered.filter((a) => a.group === group);
-            if (items.length === 0) return null;
+          {groups.map(({ group, items }) => {
             return (
               <div key={group} role="group" aria-label={group}>
                 <div className="palette-group-label" role="presentation">

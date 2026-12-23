@@ -2,14 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Document, Page } from "react-pdf";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
-import {
-  Combine,
-  FileInput,
-  GitCompareArrows,
-  Link2,
-  ShieldCheck,
-  UploadCloud,
-} from "lucide-react";
+import { Combine, FilePlus, GitCompareArrows, Link2, ShieldCheck, UploadCloud } from "lucide-react";
 import { EditableLayer } from "./EditableLayer";
 import { ExistingTextLayer } from "./ExistingTextLayer";
 import { ExistingImageLayer } from "./ExistingImageLayer";
@@ -21,13 +14,13 @@ import { InkLayer } from "./InkLayer";
 import { ShapeLayer } from "./ShapeLayer";
 import { TextDrawLayer } from "./TextDrawLayer";
 import { PageStampsLayer } from "./PageStampsLayer";
-import { PageActionsBar } from "./PageActionsBar";
+import { PageTool } from "./PageTool";
 import { SidePanel } from "./SidePanel";
 import { loadOutlineIntoStore } from "../lib/outlineRead";
 import { useEditorStore, makeCoverTextEdit, clampZoom } from "../store/useEditorStore";
 import { useViewerStore } from "../store/useViewerStore";
 import { useToastStore } from "../store/useToastStore";
-import { openFiles, OPENABLE_ACCEPT } from "../lib/openFiles";
+import { openBlank, openFiles, OPENABLE_ACCEPT } from "../lib/openFiles";
 import { sampleBackgroundColor } from "../lib/textLayer";
 import { VIEWER_WIDTH } from "../lib/pdfGeometry";
 import { PDF_DOCUMENT_OPTIONS } from "../lib/pdfOptions";
@@ -627,10 +620,10 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
           <span className="dropzone-cta">Select files</span>
         </button>
         <div className="empty-actions">
-          <button type="button" className="empty-action" onClick={actions.convertFile}>
-            <FileInput size={20} aria-hidden="true" />
-            Convert to PDF
-            <small>Word, Excel, HTML, images</small>
+          <button type="button" className="empty-action" onClick={() => void openBlank()}>
+            <FilePlus size={20} aria-hidden="true" />
+            Blank PDF
+            <small>Start with an empty page</small>
           </button>
           <button type="button" className="empty-action" onClick={actions.openCombine}>
             <Combine size={20} aria-hidden="true" />
@@ -644,12 +637,12 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
           </button>
           <button type="button" className="empty-action" onClick={actions.openUrlDialog}>
             <Link2 size={20} aria-hidden="true" />
-            Open from URL
-            <small>Load a PDF by link</small>
+            Open from a link
+            <small>Paste a web address</small>
           </button>
         </div>
         <p className="empty-privacy">
-          <ShieldCheck size={15} aria-hidden="true" />
+          <ShieldCheck size={16} aria-hidden="true" />
           No upload. Your files never leave your browser.
         </p>
       </section>
@@ -804,7 +797,7 @@ export function PdfViewer({ pagePanelOpen = false }: PdfViewerProps) {
                       <EditableLayer pageIndex={index} />
                       <PageStampsLayer pageIndex={index} page={getPage(index)} />
                     </div>
-                    <PageActionsBar
+                    <PageTool
                       pageIndex={index}
                       pageHeight={pageHeightOf(index)}
                       pageWidthPt={getPage(index)?.getViewport({ scale: 1 }).width ?? null}

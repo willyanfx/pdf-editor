@@ -96,7 +96,7 @@ export function FindBar({ onClose, focusRequest }: Props) {
         aria-pressed={caseSensitive}
         onClick={() => setSearchOptions({ caseSensitive: !caseSensitive })}
       >
-        <CaseSensitive size={15} aria-hidden="true" />
+        <CaseSensitive size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -106,7 +106,7 @@ export function FindBar({ onClose, focusRequest }: Props) {
         aria-pressed={wholeWord}
         onClick={() => setSearchOptions({ wholeWord: !wholeWord })}
       >
-        <WholeWord size={15} aria-hidden="true" />
+        <WholeWord size={16} aria-hidden="true" />
       </button>
       <span className="find-count" aria-live="polite">
         {matchIds.length ? `${cursor + 1}/${matchIds.length}` : query ? "0/0" : ""}

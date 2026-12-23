@@ -3,11 +3,7 @@ import { Keyboard, Palette, SlidersHorizontal, Wrench, X } from "lucide-react";
 import { useCommentsUiStore, ANONYMOUS } from "../store/useCommentsUiStore";
 import { askChoice } from "../store/useChoiceStore";
 import { useEditorStore, type OcrEngine } from "../store/useEditorStore";
-import {
-  usePreferencesStore,
-  type OpenSeveral,
-  type TabStripMode,
-} from "../store/usePreferencesStore";
+import { usePreferencesStore, type OpenSeveral } from "../store/usePreferencesStore";
 import { useSettingsUi, type SettingsPage } from "../store/useSettingsUi";
 import { useToastStore } from "../store/useToastStore";
 import { useViewerStore } from "../store/useViewerStore";
@@ -116,7 +112,7 @@ function Choice<T extends string>({
 }
 
 function GeneralPage() {
-  const { openSeveral, tabStrip, setOpenSeveral, setTabStrip } = usePreferencesStore();
+  const { openSeveral, setOpenSeveral } = usePreferencesStore();
   const { authorName, exportMode, setAuthorName, setExportMode } = useCommentsUiStore();
   const ocrEngine = useEditorStore((s) => s.ocrEngine);
   const setOcrEngine = useEditorStore((s) => s.setOcrEngine);
@@ -135,16 +131,6 @@ function GeneralPage() {
               { value: "ask", label: "Ask each time" },
               { value: "tabs", label: "Separate tabs" },
               { value: "combine", label: "Combine into one PDF" },
-            ]}
-          />
-        </Row>
-        <Row label="Show tabs">
-          <Choice<TabStripMode>
-            value={tabStrip}
-            onChange={setTabStrip}
-            options={[
-              { value: "auto", label: "With two or more files" },
-              { value: "always", label: "Always" },
             ]}
           />
         </Row>

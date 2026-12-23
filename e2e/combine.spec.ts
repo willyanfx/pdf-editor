@@ -34,6 +34,11 @@ async function dropImages(page: Page, selector: string, names: string[]) {
   );
 }
 
+async function toggleTwoPage(page: Page) {
+  await page.locator(".bottombar-zoom-level").click();
+  await page.getByRole("menuitemcheckbox", { name: "Two-page view" }).click();
+}
+
 const pageCount = (page: Page) => page.locator(".bottombar");
 
 test("several images dropped on the empty window become one document", async ({ page }) => {
@@ -50,7 +55,7 @@ test("images dropped in the Pages panel are added once, and nothing lands on the
   await page.goto("./");
   await page.locator('input[type="file"]').setInputFiles(await pdf("mine.pdf", 1));
   await expect(pageCount(page)).toContainText("of 1");
-  await page.getByRole("button", { name: "Organize pages" }).click();
+  await page.getByRole("button", { name: "Sidebar" }).click();
   await dropImages(page, ".insert-gap", ["a.png", "b.png"]);
   await expect(page.getByText("2 pages added")).toBeVisible();
   await expect(pageCount(page)).toContainText("of 3");
@@ -97,7 +102,7 @@ test("an automatic fit beside the panel gives the zoom back", async ({ page }) =
   const width = async () => Math.round((await shell.boundingBox())!.width);
   const saved = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem("pdf-editor:settings")!).state);
-  const panel = page.getByRole("button", { name: "Organize pages" });
+  const panel = page.getByRole("button", { name: "Sidebar" });
   await expect.poll(width).toBe(800);
 
   await panel.click();
@@ -105,7 +110,7 @@ test("an automatic fit beside the panel gives the zoom back", async ({ page }) =
   expect(await saved()).toMatchObject({ zoom: 1, zoomPreset: null });
 
   // Two pages still don't fit once the panel closes, so they stay fitted.
-  await page.getByRole("button", { name: /two.page/i }).click();
+  await toggleTwoPage(page);
   await panel.click();
   // Zoom is kept in whole percents, which can leave a fitted spread a few px wide.
   const ROUNDING = 8;
@@ -116,7 +121,7 @@ test("an automatic fit beside the panel gives the zoom back", async ({ page }) =
 
   // Back to one page, with the panel open and then closed.
   await panel.click();
-  await page.getByRole("button", { name: /two.page/i }).click();
+  await toggleTwoPage(page);
   await expect.poll(overflow).toBeLessThanOrEqual(ROUNDING);
   await panel.click();
   await expect.poll(width).toBe(800);

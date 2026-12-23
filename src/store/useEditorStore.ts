@@ -520,6 +520,13 @@ type EditorState = {
 
   setFile: (file: File) => void;
   addEdit: (edit: PdfEdit) => void;
+  /** Text of the PDF itself, opened for editing but not changed yet. Until it is, it
+   * is not part of the document: no undo step, not "Edited", and gone when left. */
+  liftedEditId: string | null;
+  /** Open a piece of the PDF's own text for editing. */
+  liftEdit: (edit: PdfEdit) => void;
+  /** Put a lifted text that wasn't changed back. */
+  dropLift: () => void;
   updateEdit: (id: string, patch: Partial<PdfEdit>) => void;
   deleteEdit: (id: string) => void;
   selectEdit: (id: string | null) => void;
@@ -654,6 +661,7 @@ const initialState = {
   passwordAttempt: 0,
   signatureModalOpen: false,
   signaturePlacement: null as SignaturePlacement | null,
+  liftedEditId: null as string | null,
   splitDialogOpen: false,
   compareDialogOpen: false,
   metadataModalOpen: false,
@@ -674,11 +682,21 @@ const initialState = {
   redactConfirm: null as { count: number; resolve: (ok: boolean) => void } | null,
 };
 
+/** The edits without a lifted text that is still untouched. */
+function withoutLift(state: { edits: PdfEdit[]; liftedEditId: string | null }) {
+  const { edits, liftedEditId } = state;
+  return {
+    edits: liftedEditId ? edits.filter((e) => e.id !== liftedEditId) : edits,
+    liftedEditId: null,
+  };
+}
+
 /** Capture a snapshot of the mutable document arrays plus the file identity and
  * page count. Only the arrays are deep-cloned; the File is immutable so its
  * reference is kept as-is (cloning its bytes on every edit would be wasteful). */
 function snapshot(state: {
   edits: PdfEdit[];
+  liftedEditId: string | null;
   pageOps: PageOp[];
   pageOrder: number[];
   file: File | null;
@@ -689,7 +707,7 @@ function snapshot(state: {
 }): HistoryEntry {
   return {
     ...structuredClone({
-      edits: state.edits,
+      edits: withoutLift(state).edits,
       pageOps: state.pageOps,
       pageOrder: state.pageOrder,
       bookmarks: state.bookmarks,
@@ -864,6 +882,7 @@ export const useEditorStore = create<EditorState>()(
             pageStamps: entry.pageStamps,
             formValues: entry.formValues,
             selectedEditId: null,
+            liftedEditId: null,
             revision: state.revision + 1,
             _past: state._past.slice(0, -1),
             _future: [current, ...state._future],
@@ -886,6 +905,7 @@ export const useEditorStore = create<EditorState>()(
             pageStamps: entry.pageStamps,
             formValues: entry.formValues,
             selectedEditId: null,
+            liftedEditId: null,
             revision: state.revision + 1,
             _past: [...state._past, current],
             _future: state._future.slice(1),
@@ -898,10 +918,21 @@ export const useEditorStore = create<EditorState>()(
           const hist = pushHistory(state, snapshot(state));
           return {
             ...hist,
-            edits: [...state.edits, edit],
+            liftedEditId: null,
+            edits: [...withoutLift(state).edits, edit],
             selectedEditId: edit.id,
           };
         }),
+
+      liftEdit: (edit) =>
+        set((state) => ({
+          edits: [...withoutLift(state).edits, edit],
+          liftedEditId: edit.id,
+          selectedEditId: edit.id,
+        })),
+
+      dropLift: () =>
+        set((state) => (state.liftedEditId ? { ...withoutLift(state), selectedEditId: null } : {})),
 
       updateEdit: (id, patch) => {
         // Decide whether this update coalesces into the current burst. The decision
@@ -919,14 +950,16 @@ export const useEditorStore = create<EditorState>()(
             edit.id === id ? ({ ...edit, ...patch } as PdfEdit) : edit,
           );
           // Coalescing keeps the existing burst's snapshot; otherwise capture one.
+          const liftedEditId = state.liftedEditId === id ? null : state.liftedEditId;
           return coalesce
             ? { edits, revision: state.revision + 1 }
-            : { ...pushHistory(state, snapshot(state)), edits };
+            : { ...pushHistory(state, snapshot(state)), edits, liftedEditId };
         });
       },
 
       deleteEdit: (id) =>
         set((state) => {
+          if (state.liftedEditId === id) return { ...withoutLift(state), selectedEditId: null };
           lastCoalesce = null;
           const hist = pushHistory(state, snapshot(state));
           return {
@@ -938,7 +971,11 @@ export const useEditorStore = create<EditorState>()(
 
       markSaved: (revision) => set((state) => ({ savedRevision: revision ?? state.revision })),
 
-      selectEdit: (id) => set({ selectedEditId: id }),
+      selectEdit: (id) =>
+        set((state) => ({
+          selectedEditId: id,
+          ...(state.liftedEditId && state.liftedEditId !== id ? withoutLift(state) : {}),
+        })),
 
       setSelectedPageIndex: (pageIndex) => set({ selectedPageIndex: pageIndex }),
 
@@ -1367,6 +1404,7 @@ export function captureDocument(): DocumentState {
   );
   return {
     ...Object.fromEntries(keys.map((k) => [k, state[k]])),
+    ...withoutLift(state),
     _past: state._past,
     _future: state._future,
   } as DocumentState;

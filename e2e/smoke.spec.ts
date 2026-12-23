@@ -41,7 +41,8 @@ test("compress dialog opens, shows preset tabs, and closes", async ({ page }) =>
   await page.locator('input[type="file"]').setInputFiles(FIXTURE_PDF);
   await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("button", { name: /compress/i }).click();
+  await page.getByRole("button", { name: "Save as another format" }).click();
+  await page.getByRole("button", { name: "Smaller file…" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Compress PDF" });
   await expect(dialog).toBeVisible({ timeout: 3_000 });

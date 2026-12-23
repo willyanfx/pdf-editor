@@ -91,7 +91,7 @@ test("closing a changed tab asks first, and an unchanged one just closes", async
   await expect(page.locator(".edit-box")).toHaveCount(1);
 
   await tab(page, "features.pdf").click({ button: "middle" });
-  await expect(page.locator(".tab-strip")).toHaveCount(0);
+  await expect(page.locator(".tab-strip").getByRole("tab")).toHaveCount(1);
   await expect(page.locator(".bottombar")).toContainText("of 6");
 });
 
@@ -150,7 +150,7 @@ test("Settings lists the shortcuts, and keys typed there don't reach the page", 
 
 async function runCommand(page: Page, name: string) {
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder("Type a command…").fill(name);
+  await page.getByRole("combobox", { name: "Search commands" }).fill(name);
   await page.getByRole("option", { name }).first().click();
 }
 

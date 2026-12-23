@@ -2,6 +2,7 @@ import { useEditorStore } from "../store/useEditorStore";
 import { useBookmarksUiStore } from "../store/useBookmarksUiStore";
 import { askChoice } from "../store/useChoiceStore";
 import { usePreferencesStore } from "../store/usePreferencesStore";
+import { useTabsStore } from "../store/useTabsStore";
 import { useToastStore } from "../store/useToastStore";
 import { useViewerStore } from "../store/useViewerStore";
 import { conversionErrorMessage } from "./conversionError";
@@ -107,6 +108,17 @@ export async function combineAsNew(files: File[]): Promise<boolean> {
     addToast(conversionErrorMessage(err), "error");
     return false;
   }
+}
+
+/** Open a new, empty one-page PDF in a tab of its own. Nothing is lost by closing
+ * it until something is added, so it doesn't count as unsaved. */
+export async function openBlank(): Promise<void> {
+  const { sourcesToDoc } = await import("./pageInsert");
+  const bytes = await (await sourcesToDoc([{ kind: "blank", size: "letter" }])).save();
+  const taken = new Set(useTabsStore.getState().tabs.map((t) => t.name));
+  let name = "Untitled.pdf";
+  for (let n = 2; taken.has(name); n++) name = `Untitled ${n}.pdf`;
+  openTab(new File([bytes.slice()], name, { type: "application/pdf" }));
 }
 
 /** Whether several files should become one document or a tab each; null when the

@@ -143,6 +143,8 @@ export function EditBox({ edit }: Props) {
         selectEdit(edit.id);
       }}
       onDragStop={(_event, data) => {
+        // A plain click also ends a "drag".
+        if (data.x === edit.x && data.y === edit.y) return;
         updateEdit(edit.id, { x: data.x, y: data.y });
       }}
       onResizeStop={(_event, _dir, ref, _delta, position) => {

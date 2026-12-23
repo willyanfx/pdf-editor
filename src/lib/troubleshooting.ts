@@ -116,7 +116,7 @@ export function resetSettings(): void {
   viewer.setCoverPage(false);
   useEditorStore.getState().setOcrEngine("tesseract");
   useEditorStore.getState().resetZoom();
-  usePreferencesStore.setState({ openSeveral: "ask", tabStrip: "auto" });
+  usePreferencesStore.setState({ openSeveral: "ask" });
   useCommentsUiStore.setState({
     authorName: "",
     exportMode: "flatten",
